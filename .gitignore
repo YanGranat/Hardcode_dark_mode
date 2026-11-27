@@ -19,6 +19,7 @@ console-*.log
 
 # Temp files
 temporary_files/
+/workspace/
 *.tmp
 *.temp
 output/

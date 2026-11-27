@@ -120,13 +120,13 @@ test("wildcard hosts and oversized files are refused by import and restore", asy
   assert.equal(state.sites.length, 0); assert.equal(state.scripts.length, 0);
 });
 
-test("the options page uses only messages that exist in both languages", () => {
+test("backup actions use messages defined in every supported language", () => {
   const h = popupFixture();
   const keys = [...read("options/options.html").matchAll(/data-i18n="([^"]+)"/g), ...read("options/options.js").matchAll(/"(backup[A-Za-z]+)"/g),
     ...read("popup/popup.js").matchAll(/"(backup[A-Za-z]+)"/g), ...read("popup/popup.html").matchAll(/data-i18n-title="([^"]+)"/g)].map(match => match[1]);
   assert(keys.length >= 8);
-  for (const language of ["en", "ru"]) for (const key of keys) {
-    assert.notEqual(h.text.translate(language, key, { count: 1 }), key, `${language}: ${key}`);
+  for (const language of Object.keys(h.text.messages)) for (const key of keys) {
+    assert(Object.hasOwn(h.text.messages[language], key), `${language}: ${key}`);
   }
 });
 

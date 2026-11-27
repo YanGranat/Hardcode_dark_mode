@@ -1,11 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { readdirSync } from "node:fs";
 import { clone, load, read } from "../support/modules.mjs";
 
 function catalogs() {
   return load(vm.createContext({}), "shared/languages.js", "popup/translations.js", "editor/translations.js");
 }
+
+test("runtime catalogs and browser metadata expose the same languages with an English default", () => {
+  const { HdmLanguages: languages, HdmPopupText: popup, HdmEditorText: editor } = catalogs();
+  const expected = [...languages.codes].sort();
+  assert.deepEqual(Object.keys(popup.messages).sort(), expected);
+  assert.deepEqual(Object.keys(editor.messages).sort(), expected);
+  const locales = readdirSync(new URL("../../_locales/", import.meta.url), { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  assert.deepEqual(locales, expected);
+  assert.equal(JSON.parse(read("manifest.json")).default_locale, "en");
+  for (const code of expected) {
+    const messages = JSON.parse(read(`_locales/${code}/messages.json`));
+    assert.equal(messages.extensionName.message, "Hardcode Dark Mode");
+    assert.equal(messages.extensionActionTitle.message, "Hardcode Dark Mode");
+    assert(messages.extensionDescription.message.length <= 132, `${code}: description exceeds the browser limit`);
+  }
+});
 
 test("language registry distinguishes stored choices from regional browser preferences", () => {
   const { HdmLanguages: languages } = catalogs();
