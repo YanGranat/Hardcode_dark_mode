@@ -52,6 +52,30 @@ await harness.run(async () => {
   const filters = await page.evaluate(() => [getComputedStyle(document.getElementById("media-image")).filter,
     getComputedStyle(document.getElementById("media-host").shadowRoot.querySelector("img")).filter]);
   assert.equal(filters[0], filters[1], "document and shadow media share the same compensation");
+  await page.evaluate(async () => {
+    const parent = document.createElement("section"); parent.id = "neutral-parent";
+    const image = document.createElement("img"); image.id = "neutral-image";
+    const values = [0, 26, 64, 128, 191, 230, 255];
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="112" height="16">${values.map((value, index) =>
+      `<rect x="${index * 16}" width="16" height="16" fill="rgb(${value},${value},${value})"/>`).join("")}</svg>`;
+    image.src = "data:image/svg+xml," + encodeURIComponent(svg);
+    parent.append(image); document.body.prepend(parent); await image.decode();
+  });
+  const neutralPixels = () => page.locator("#neutral-image").screenshot().then(png => decodePng(page, png));
+  const neutralPage = await neutralPixels();
+  for (const [index, expected] of [26, 26, 64, 128, 191, 229, 229].entries()) {
+    const offset = (8 * neutralPage.width + index * 16 + 8) * 4;
+    assert(neutralPage.pixels.slice(offset, offset + 3).every(channel => Math.abs(channel - expected) <= 1),
+      `media neutral ${index} retains its midtone instead of inheriting compressed page contrast`);
+  }
+  await send({ type: "hdm-universal-set-mode", mode: "selected" });
+  await send({ type: "hdm-inversion-save", rule: { path: ["#neutral-parent"] } });
+  await page.waitForFunction(() => document.getElementById("neutral-image").getAttribute("data-hdm-invert-media") === "root");
+  assert.deepEqual((await neutralPixels()).pixels, neutralPage.pixels, "page and selected media retain identical neutral colors");
+  await send({ type: "hdm-inversion-remove", path: ["#neutral-parent"] });
+  await send({ type: "hdm-universal-set-mode", mode: "page" });
+  await page.locator("#neutral-parent").evaluate(node => node.remove());
+  console.log("PASS media compensation restores neutral midtones consistently in page and selected modes");
   const tabId = await popup.evaluate(async url => (await chrome.tabs.query({})).find(tab => tab.url === url).id, page.url());
   const isolated = async operation => (await worker.evaluate(async ({ tabId, operation }) =>
     chrome.scripting.executeScript({ target: { tabId }, func: operation => {
@@ -111,4 +135,61 @@ await harness.run(async () => {
   assert(!JSON.stringify(selection.rule).includes(":r"));
   assert.deepEqual(selection.group.path, ["div.card"]);
   console.log("PASS generated IDs and hash classes do not own new exact or similar rules");
+
+  await page.evaluate(() => {
+    const outer = document.createElement("section"); outer.id = "dynamic-media";
+    outer.innerHTML = '<div id="dynamic-keep" style="width:100px;height:100px;background:#234567"></div>';
+    document.body.prepend(outer);
+  });
+  const replaceRules = exclusions => send({ type: "hdm-library-import", sites: [{ origin, enabled: true, mode: "page", exclusions }] });
+  await replaceRules([{ path: ["#dynamic-keep"] }]);
+  const marker = "data-hdm-excluded";
+  await page.waitForFunction(() => document.getElementById("dynamic-keep").getAttribute("data-hdm-excluded") === "root");
+  const capture = () => page.locator("#dynamic-keep").screenshot().then(png => decodePng(page, png));
+  const original = await capture();
+  await page.locator("#dynamic-media").evaluate(node => node.style.backgroundImage = "linear-gradient(red, blue)");
+  await page.waitForFunction(() => document.getElementById("dynamic-keep").getAttribute("data-hdm-excluded") === "inside");
+  assert.deepEqual((await capture()).pixels, original.pixels, "a new media ancestor must not compensate the exclusion twice");
+  await page.locator("#dynamic-media").evaluate(node => node.style.removeProperty("background-image"));
+  await page.waitForFunction(() => document.getElementById("dynamic-keep").getAttribute("data-hdm-excluded") === "root");
+  assert.deepEqual((await capture()).pixels, original.pixels, "removing a media ancestor restores standalone compensation");
+  console.log("PASS whole-page exclusions track inline media ancestors without changing protected pixels");
+
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.innerHTML = '<button id="state-button" type="button">State</button><input id="state-input" type="checkbox">';
+    document.body.prepend(form);
+  });
+  await replaceRules([{ path: ["button:disabled"], matchAll: true }, { path: ["input:checked"], matchAll: true }]);
+  const hasMarker = selector => page.locator(selector).getAttribute(marker);
+  assert.equal(await hasMarker("#state-button"), null);
+  assert.equal(await hasMarker("#state-input"), null);
+  await page.evaluate(() => {
+    document.getElementById("state-button").disabled = true;
+    document.getElementById("state-input").checked = true;
+  });
+  await page.waitForFunction(() => ["state-button", "state-input"].every(id => document.getElementById(id).hasAttribute("data-hdm-excluded")));
+  await page.evaluate(() => {
+    document.getElementById("state-button").disabled = false;
+    document.getElementById("state-input").checked = false;
+  });
+  await page.waitForFunction(() => ["state-button", "state-input"].every(id => !document.getElementById(id).hasAttribute("data-hdm-excluded")));
+  console.log("PASS imported state selectors follow attributes and property-only changes without synthetic events");
+
+  await page.evaluate(() => {
+    const work = document.createElement("section"); work.id = "state-work";
+    work.style.cssText = "width:120px;height:120px;background:white";
+    work.innerHTML = '<input type="checkbox" class="state-group" style="display:none">'.repeat(501);
+    document.body.prepend(work);
+  });
+  await send({ type: "hdm-universal-set-mode", mode: "selected" });
+  await send({ type: "hdm-inversion-save", rule: { path: ["#state-work"],
+    protections: [{ path: ["input.state-group:checked"], matchAll: true }] } });
+  await page.waitForFunction(() => document.getElementById("state-work").hasAttribute("data-hdm-inverted"));
+  assert.equal(await page.locator("#state-work").getAttribute("data-hdm-cutout"), null);
+  await page.evaluate(() => document.querySelectorAll("input.state-group").forEach(input => input.checked = true));
+  await page.waitForFunction(() => document.getElementById("state-work").getAttribute("data-hdm-cutout") === "blocked");
+  await page.evaluate(() => document.querySelectorAll("input.state-group").forEach(input => input.checked = false));
+  await page.waitForFunction(() => !document.getElementById("state-work").hasAttribute("data-hdm-cutout"));
+  console.log("PASS property-only group overflow suspends protection safely and releases it when matches disappear");
 });

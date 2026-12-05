@@ -69,7 +69,7 @@
             x: "-100%", y: "-100%", width: "300%", height: "300%" });
           const transfer = svgElement("feComponentTransfer", { in: "SourceGraphic", result: "inverted" });
           for (const channel of ["R", "G", "B"]) transfer.appendChild(svgElement(`feFunc${channel}`, {
-            type: "linear", slope: amount === 100 ? -1 : -0.8, intercept: amount === 100 ? 1 : 0.9
+            type: "linear", slope: amount === 100 ? -1.25 : -0.8, intercept: amount === 100 ? 1.125 : 0.9
           }));
           filter.appendChild(transfer);
           filter.appendChild(svgElement("feColorMatrix", { in: "inverted", type: "hueRotate", values: 180, result: "changed" }));

@@ -3,8 +3,10 @@ import vm from "node:vm";
 import test from "node:test";
 import { load } from "../support/modules.mjs";
 
-function manualPainter() {
-  const shadows = [], elements = [], listeners = new Set();
+function manualPainter(kind = "invert") {
+  const shadows = [], elements = [], listeners = new Set(), windowListeners = new Set();
+  const timers = new Map(), frames = new Map(), observations = [];
+  let nextHandle = 1;
   let attributeWrites = 0, cutoutOwners, protectedTargets, suspended, cutoutBoundaries;
   const isMedia = element => ["img", "video", "iframe"].includes(element.localName) ||
     (element.getAttribute("style") || "").includes("background-image");
@@ -24,16 +26,22 @@ function manualPainter() {
   document.head = document;
   document.createElement = () => ({ isConnected: false, setAttribute() {}, remove() { this.isConnected = false; } });
   const capture = options => options === true || options?.capture === true;
-  document.addEventListener = (type, listener, options) => {
-    if (![...listeners].some(entry => entry.type === type && entry.listener === listener && entry.capture === capture(options))) {
-      listeners.add({ type, listener, capture: capture(options) });
-    }
-  };
-  document.removeEventListener = (type, listener, options) => {
-    for (const entry of listeners) {
-      if (entry.type === type && entry.listener === listener && entry.capture === capture(options)) listeners.delete(entry);
-    }
-  };
+  function eventTarget(entries) {
+    return {
+      addEventListener(type, listener, options) {
+        if (![...entries].some(entry => entry.type === type && entry.listener === listener && entry.capture === capture(options))) {
+          entries.add({ type, listener, capture: capture(options) });
+        }
+      },
+      removeEventListener(type, listener, options) {
+        for (const entry of entries) {
+          if (entry.type === type && entry.listener === listener && entry.capture === capture(options)) entries.delete(entry);
+        }
+      },
+    };
+  }
+  Object.assign(document, eventTarget(listeners), { hidden: false });
+  const window = eventTarget(windowListeners);
   function element(localName = "div", parentElement = null, tree = document) {
     const attributes = new Map();
     const node = { localName, parentElement, assignedSlot: null, shadowRoot: null, isConnected: true,
@@ -56,26 +64,42 @@ function manualPainter() {
     return node;
   }
   function shadow(host) { const root = scope(host); host.shadowRoot = root; shadows.push(root); return root; }
-  const context = vm.createContext({ document, getShadowRoots: () => shadows,
+  const resolve = rule => rule.element && (!rule.when || rule.when(rule.element)) ? rule.element : null;
+  const resolveGroup = rule => ({ elements: rule.elements || [], overflow: rule.overflow === true });
+  const context = vm.createContext({ document, window, getShadowRoots: () => shadows,
     HdmCutouts: { create: () => ({ paint(owners, targets, suspend, boundaries) { cutoutOwners = owners; protectedTargets = targets; suspended = suspend; cutoutBoundaries = boundaries; } }) },
     HdmSelectors: { owned: () => false, parent: element => element.parentElement || element.getRootNode().host || null,
       composedParent: element => element.assignedSlot || element.parentElement || element.getRootNode().host || null,
-      resolveRule: rule => rule.element, resolveRules: rules => rules.map(rule => rule.element).filter(Boolean),
-      resolveGroupResult: rule => ({ elements: rule.elements, overflow: rule.overflow }),
+      resolveRule: resolve, resolveRules: rules => rules.flatMap(rule => rule.matchAll ? resolveGroup(rule).elements : [resolve(rule)].filter(Boolean)),
+      resolveGroupResult: resolveGroup,
       inside(element, roots) { const parent = value => value.assignedSlot || value.parentElement || value.getRootNode().host || null; for (let node = parent(element); node; node = parent(node)) if (roots.includes(node)) return true; return false; }
     },
-    MutationObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame() { return 1; }, cancelAnimationFrame() {}
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(scope, options) { observations.push({ scope, options, callback: this.callback }); }
+      disconnect() {}
+    },
+    setTimeout(callback, delay) { const handle = nextHandle++; timers.set(handle, { callback, delay }); return handle; },
+    clearTimeout(handle) { timers.delete(handle); },
+    requestAnimationFrame(callback) { const handle = nextHandle++; frames.set(handle, callback); return handle; },
+    cancelAnimationFrame(handle) { frames.delete(handle); }
   });
   load(context, "shared/rules.js");
   // Synthetic rules carry direct node references instead of serializable paths.
   Object.assign(context.HdmRules, { normalizeExclusions: rules => rules, normalizeInclusions: rules => rules });
   load(context, "content/painter.js");
-  context.painter = context.HdmRulePainter.create(() => shadows, "invert");
-  return { element, shadow, document, listeners, repaint: () => context.painter.refresh(),
+  context.painter = context.HdmRulePainter.create(() => shadows, kind);
+  return { element, shadow, document, listeners, windowListeners, timers, frames, observations,
+    fire(type, target = document) {
+      for (const entry of [...(target === window ? windowListeners : listeners)]) if (entry.type === type) entry.listener();
+    },
+    hashChange() { for (const entry of [...windowListeners]) if (entry.type === "hashchange") entry.listener(); },
+    runTimers() { for (const [handle, { callback }] of [...timers]) if (timers.delete(handle)) callback(); },
+    flushFrames() { for (const [handle, callback] of [...frames]) if (frames.delete(handle)) callback(); },
+    repaint: () => context.painter.refresh(),
     select: (nodes, active = true, protectedNodes = []) => context.painter.set(nodes.map(element => ({ element })), active, protectedNodes.map(element => ({ element }))),
     protectGroup: (nodes, elements, overflow) => context.painter.set(nodes.map(element => ({ element })), true, [{ matchAll: true, elements, overflow }]),
-    selectRules: rules => context.painter.set(rules, true),
+    selectRules: (rules, active = true, protections = []) => context.painter.set(rules, active, protections),
     draft: value => context.painter.preview({ draft: value }),
     legacyConflict: () => context.painter.snapshot().legacyCoversRoot,
     coveringRule: () => context.painter.snapshot().coveringRule,
@@ -239,9 +263,13 @@ test("manual painter removes all owned markers when disabled or a rule stops res
     assert.equal(node.getAttribute(name), null, `disabled painter retained ${name}`);
   }
   assert.equal(h.listeners.size, 0);
+  assert.equal(h.windowListeners.size, 0);
   h.select([root]);
   assert.deepEqual([...h.listeners].map(({ type, capture }) => [type, capture]).sort(),
-    [["beforetoggle", true], ["fullscreenchange", false], ["toggle", true], ["visibilitychange", false]]);
+    [["beforetoggle", true], ["change", true], ["focusin", true], ["focusout", true],
+      ["fullscreenchange", false], ["input", true], ["pointerout", true], ["pointerover", true],
+      ["toggle", true], ["visibilitychange", false], ["visibilitychange", false]].sort());
+  assert.deepEqual([...h.windowListeners].map(({ type, capture }) => [type, capture]), [["hashchange", false]]);
   image.isConnected = false; h.repaint();
   assert.equal(image.getAttribute("data-hdm-invert-media"), null, "detached nodes must not carry stale extension state");
   h.select([null]);
@@ -267,4 +295,114 @@ test("modal dialogs and popovers inside an inverted block are filtered as their 
   h.select([root], false);
   assert.equal(tree.listening.size, 0);
   assert.equal(popover.getAttribute("data-hdm-invert-fullscreen"), null);
+});
+
+test("state selectors repaint property-only changes without polling ordinary generated paths", () => {
+  for (const kind of ["invert", "exclude"]) {
+    const h = manualPainter(kind), input = h.element("input"), marker = kind === "invert" ? "data-hdm-inverted" : "data-hdm-excluded";
+    input.checked = false;
+    const rule = { path: ["input:checked"], element: input, when: element => element.checked };
+    h.selectRules([rule]);
+    assert.equal(input.getAttribute(marker), null);
+    assert.equal(h.timers.size, 1);
+    assert.equal([...h.timers.values()][0].delay, 100);
+    h.runTimers();
+    assert.equal(h.frames.size, 0, "unchanged pseudo matches must not repaint");
+    input.checked = true;
+    assert.equal(input.getAttribute("checked"), null, "a property write is not an attribute mutation");
+    h.runTimers();
+    assert.equal(h.frames.size, 1, "property-only state changes schedule a repaint without DOM events");
+    h.flushFrames();
+    assert.equal(input.getAttribute(marker), "root");
+    input.checked = false; h.runTimers(); h.flushFrames();
+    assert.equal(input.getAttribute(marker), null, "a match that stops resolving must lose its marker");
+    h.selectRules([{ path: ["main > input:nth-of-type(1)"], element: input }]);
+    assert.equal(h.timers.size, 0, "generated positional selectors need no state polling");
+    h.selectRules([], false);
+    assert.equal(h.listeners.size, 0); assert.equal(h.windowListeners.size, 0);
+  }
+});
+
+test("state polling pauses while hidden, resumes when visible and releases all work when disabled", () => {
+  const h = manualPainter(), input = h.element("input");
+  input.checked = false;
+  const rule = { path: ["input:checked"], element: input, when: element => element.checked };
+  h.selectRules([rule]);
+  h.document.hidden = true; h.fire("visibilitychange");
+  assert.equal(h.timers.size, 0, "hidden pages must not retain a state polling timer");
+  input.checked = true; h.runTimers();
+  assert.equal(h.frames.size, 0); assert.equal(input.getAttribute("data-hdm-inverted"), null);
+  h.document.hidden = false; h.fire("visibilitychange");
+  assert.equal(h.timers.size, 1);
+  h.runTimers(); h.flushFrames();
+  assert.equal(input.getAttribute("data-hdm-inverted"), "root");
+  h.selectRules([rule]);
+  assert.equal(h.timers.size, 1, "repeated settings cannot accumulate polling loops");
+  h.selectRules([rule], false);
+  assert.equal(h.timers.size, 0); assert.equal(h.listeners.size, 0); assert.equal(h.windowListeners.size, 0);
+  input.checked = false; h.runTimers(); h.flushFrames();
+  assert.equal(input.getAttribute("data-hdm-inverted"), null);
+});
+
+test("literal colons and disabled protections do not create state polling", () => {
+  const h = manualPainter(), root = h.element(), input = h.element("input", root);
+  for (const selector of ["div.panel\\:wide", "div.panel\\3a wide", '[data-label="12:30"]', "div/* :checked */"]) {
+    h.selectRules([{ path: [selector], element: root }]);
+    assert.equal(h.timers.size, 0, `${selector}: literal or commented colons are not state pseudo-classes`);
+    assert.equal(root.getAttribute("data-hdm-inverted"), "root");
+  }
+  const protection = { path: ["input:checked"], element: input, enabled: false };
+  h.selectRules([{ path: ["#root"], element: root, protections: [protection] }], true, [protection]);
+  assert.equal(h.timers.size, 0, "paused global and local protection rules must not retain polling work");
+  assert.equal(h.cutouts().targets.length, 0);
+  h.selectRules([{ path: ["div:focus"], element: root, enabled: false }]);
+  assert.equal(h.timers.size, 0, "a paused inclusion must not retain polling work");
+  assert.equal(root.getAttribute("data-hdm-inverted"), null);
+  h.selectRules([], false);
+});
+
+test("property-only protection overflow suspends inversion and releases it when the group becomes empty", () => {
+  const h = manualPainter(), root = h.element();
+  const inputs = Array.from({ length: 501 }, () => h.element("input", root));
+  const matches = () => inputs.filter(input => input.checked);
+  const protection = { path: ["input:checked"], matchAll: true,
+    get elements() { const found = matches(); return found.length > 500 ? [] : found; },
+    get overflow() { return matches().length > 500; } };
+  h.selectRules([{ path: ["#root"], element: root, protections: [protection] }]);
+  assert.equal(h.cutouts().suspended, false);
+  assert.deepEqual(Array.from(h.cutouts().targets), []);
+  for (const input of inputs) input.checked = true;
+  assert(inputs.every(input => input.getAttribute("checked") === null), "the change produces no attribute mutation or dispatched event");
+  h.runTimers(); h.flushFrames();
+  assert.equal(h.cutouts().suspended, true, "overflow must be distinguished from an empty protection result");
+  assert.equal(h.cutouts().owners.get(root), 90, "the selected owner remains subject to the protection safety policy");
+  for (const input of inputs) input.checked = false;
+  h.runTimers(); h.flushFrames();
+  assert.equal(h.cutouts().suspended, false, "leaving overflow must release stale suspension even when both result arrays are empty");
+  assert.deepEqual(Array.from(h.cutouts().targets), []);
+  h.selectRules([], false);
+});
+
+test("state events refresh matches immediately and pseudo selectors observe relevant attributes", () => {
+  for (const type of ["input", "change", "focusin", "focusout", "pointerover", "pointerout", "hashchange"]) {
+    const h = manualPainter("exclude"), button = h.element("button");
+    button.disabled = false;
+    h.selectRules([{ path: ["button:disabled"], element: button, when: element => element.disabled }]);
+    assert.equal(Object.hasOwn(h.observations.at(-1).options, "attributeFilter"), false,
+      "pseudo selectors must not miss disabled or other state attributes");
+    button.disabled = true;
+    if (type === "hashchange") h.hashChange(); else h.fire(type);
+    assert.equal(h.frames.size, 1, `${type} should schedule without waiting for the timer`);
+    h.flushFrames();
+    assert.equal(button.getAttribute("data-hdm-excluded"), "root", type);
+    h.selectRules([], false);
+  }
+  const h = manualPainter("exclude"), root = h.element();
+  h.selectRules([{ path: ["#panel"], element: root }]);
+  const { options } = h.observations.at(-1);
+  assert.equal(options.attributeOldValue, true);
+  assert(options.attributeFilter.includes("style"), "page exclusions must notice media background changes above the target");
+  h.fire("input"); h.hashChange();
+  assert.equal(h.frames.size, 0, "ordinary rules must not repaint on unrelated state events");
+  h.selectRules([], false);
 });

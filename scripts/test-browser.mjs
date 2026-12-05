@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
-import { createBrowserHarness } from "./support/browser.mjs";
+import { createBrowserHarness, waitForAsync } from "./support/browser.mjs";
 let context;
 let port;
 const fixture = (parent) => `<!doctype html><html><head><title>Dark mode test</title>
@@ -123,7 +123,7 @@ await harness.run(async () => {
       await Promise.all(pending);
     } finally { model.saveSettings = save; }
   });
-  await popup.waitForFunction(async () => (await chrome.storage.sync.get("language")).language === "ru");
+  await waitForAsync(popup, async () => (await chrome.storage.sync.get("language")).language === "ru");
   assert.equal((await state(page)).filter, "invert(0.9) hue-rotate(180deg)");
   await popup.reload();
   await popup.waitForFunction(() => document.documentElement.lang === "ru");
@@ -145,6 +145,7 @@ await harness.run(async () => {
     await dark(retired, false);
     assert.equal((await state(retired)).classes, "");
     assert.notEqual((await state(retired)).scheme, "dark");
+    const scrollbarColor = await retired.locator("body").evaluate(el => getComputedStyle(el).getPropertyValue("scrollbar-color"));
 
     // Substitute only the active-tab lookup; storage, runtime messages,
     // registrations and page application remain the real extension APIs.
@@ -161,7 +162,8 @@ await harness.run(async () => {
     await sitePopup.waitForFunction(() => !document.getElementById("pick-element").disabled && !document.getElementById("exclusions").hidden);
     assert.equal((await state(retired)).filter, universalFilter);
     assert.equal(await retired.locator("#canvas").evaluate(el => getComputedStyle(el).filter), "none");
-    assert.equal(await retired.locator("body").evaluate(el => getComputedStyle(el).scrollbarColor), "auto");
+    assert.equal(await retired.locator("body").evaluate(el => getComputedStyle(el).getPropertyValue("scrollbar-color")), scrollbarColor,
+      "the universal theme must not change the browser's scrollbar styling");
     await retired.reload(); await dark(retired);
     assert.equal((await state(retired)).filter, universalFilter);
     await popup.evaluate(() => chrome.storage.sync.set({ deepl: false, googleTranslate: false, theme: "deep" }));
@@ -292,7 +294,7 @@ await harness.run(async () => {
   assert.equal(inputResponse.sameInput, true);
   assert.equal(inputResponse.focused, true);
   assert.equal(inputResponse.count, "1");
-  await popup.waitForFunction(async () => {
+  await waitForAsync(popup, async () => {
     const { universalSites } = await chrome.storage.local.get("universalSites");
     return universalSites.length === 1 && universalSites[0].enabled === false;
   }, null, { timeout: 1000 });
@@ -321,13 +323,13 @@ await harness.run(async () => {
     };
   });
   await popup.locator("#current-site-action").click();
-  await popup.waitForFunction(async () => (await chrome.storage.local.get("universalSites")).universalSites.length === 1);
+  await waitForAsync(popup, async () => (await chrome.storage.local.get("universalSites")).universalSites.length === 1);
   await popup.reload();
   await popup.waitForFunction(() => document.getElementById("library-count").textContent === "1");
   assert.equal(await popup.locator("#current-site-action").isEnabled(), true);
   assert.equal(await popup.locator('[data-language="ru"]').getAttribute("aria-checked"), "true");
   await popup.locator("#current-site-action").click();
-  await popup.waitForFunction(async () => (await chrome.storage.local.get("universalSites")).universalSites.length === 0, null, { timeout: 1000 });
+  await waitForAsync(popup, async () => (await chrome.storage.local.get("universalSites")).universalSites.length === 0, null, { timeout: 1000 });
   await activeWorker.evaluate(() => {
     globalThis.__hdmReleaseProbe([{ documentId: "expired-test-document", result: "http://127.0.0.1/" }]);
     delete globalThis.__hdmReleaseProbe;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { createBrowserHarness, decodePng } from "./support/browser.mjs";
+import { createBrowserHarness, decodePng, waitForAsync } from "./support/browser.mjs";
 
 const red = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>');
 function assertPixels(actual, expected, message) {
@@ -245,21 +245,21 @@ await harness.run(async () => {
       await detail.goto(`chrome://extensions/?id=${new URL(worker.url()).host}`);
       const access = detail.locator("#hostAccess");
       await access.selectOption("ON_CLICK");
-      await popup.waitForFunction(async origin => !(await chrome.permissions.contains({ origins: [`${origin}/*`] })), origin);
+      await waitForAsync(popup, async origin => !(await chrome.permissions.contains({ origins: [`${origin}/*`] })), origin);
       await page.waitForFunction(() => !document.documentElement.classList.contains("dmx-on") && !document.querySelector("[data-hdm-picker]"));
-      await popup.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).length === 0);
+      await waitForAsync(popup, async () => (await chrome.scripting.getRegisteredContentScripts()).length === 0);
       assert.deepEqual(await stored(), original, "withholding access does not edit the user's rules or enabled preference");
       await access.selectOption("ON_ALL_SITES");
-      await popup.waitForFunction(async origin => await chrome.permissions.contains({ origins: [`${origin}/*`] }), origin);
+      await waitForAsync(popup, async origin => await chrome.permissions.contains({ origins: [`${origin}/*`] }), origin);
       await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
-      await popup.waitForFunction(async () => (await chrome.scripting.getRegisteredContentScripts()).length === 2);
+      await waitForAsync(popup, async () => (await chrome.scripting.getRegisteredContentScripts()).length === 2);
       assert.deepEqual(await stored(), original);
       await send({ type: "hdm-universal-set-enabled", origin, enabled: false });
       const paused = await stored();
       await access.selectOption("ON_CLICK");
-      await popup.waitForFunction(async origin => !(await chrome.permissions.contains({ origins: [`${origin}/*`] })), origin);
+      await waitForAsync(popup, async origin => !(await chrome.permissions.contains({ origins: [`${origin}/*`] })), origin);
       await access.selectOption("ON_ALL_SITES");
-      await popup.waitForFunction(async origin => await chrome.permissions.contains({ origins: [`${origin}/*`] }), origin);
+      await waitForAsync(popup, async origin => await chrome.permissions.contains({ origins: [`${origin}/*`] }), origin);
       assert.deepEqual(await stored(), paused, "returning access does not enable a user-paused site");
       assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dmx-on")), false);
       assert.equal(await popup.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length), 0);

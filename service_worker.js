@@ -88,7 +88,7 @@ function isDepartedDocument(error) {
   return /No tab with id|No frame with id|No document with id|Frame with ID .* removed|tab was closed|frame was removed/i.test(String(error?.message));
 }
 
-async function applyToOpenDocuments(sites, changedOrigins, isCurrent) {
+async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBackground = false) {
   const newBudget = () => ({ deadline: Date.now() + PAGE_APPLY_TIMEOUT_MS, expired: false });
   let phase = newBudget();
   async function run(operation, origin) {
@@ -173,11 +173,14 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent) {
   }
   await Promise.all(waited);
   phase = newBudget();
-  for (const tab of background) applyToTab(tab, () => {}).catch(() => {});
+  const remaining = background.map(tab => applyToTab(tab, () => {
+    if (waitForBackground) incomplete = true;
+  }).catch(() => { if (waitForBackground) incomplete = true; }));
+  if (waitForBackground) await Promise.all(remaining);
   return incomplete ? "apply_incomplete" : null;
 }
 
-function scheduleApplication(sites, origins) {
+function scheduleApplication(sites, origins, waitForBackground = false) {
   const revisions = new Map([...origins].map(origin => {
     const revision = (applicationRevisions.get(origin) || 0) + 1;
     applicationRevisions.set(origin, revision);
@@ -188,7 +191,7 @@ function scheduleApplication(sites, origins) {
     const currentOrigins = new Set([...origins].filter(isCurrent));
     if (!currentOrigins.size) return null;
     try {
-      return await applyToOpenDocuments(sites, currentOrigins, isCurrent);
+      return await applyToOpenDocuments(sites, currentOrigins, isCurrent, waitForBackground);
     } catch (error) {
       return error.message === "apply_superseded" ? null : "apply_incomplete";
     }
@@ -389,10 +392,17 @@ const sessionRestoration = enqueue(async () => {
   if (documentsRestored) return;
   const sites = await getUniversalSites();
   const effective = await sitesWithAccess(sites);
-  const result = { application: scheduleApplication(effective, new Set(sites.map(site => site.origin))) };
-  await chrome.storage.session.set({ documentsRestored: true });
-  return result;
-}).then(result => result?.application).catch(() => {
+  return {
+    application: scheduleApplication(effective, new Set(sites.map(site => site.origin)), true),
+    revisions: new Map(applicationRevisions)
+  };
+}).then(async result => {
+  if (!result) return;
+  const warning = await result.application;
+  const current = result.revisions.size === applicationRevisions.size &&
+    [...result.revisions].every(([origin, revision]) => applicationRevisions.get(origin) === revision);
+  if (!warning && current) await chrome.storage.session.set({ documentsRestored: true });
+}).catch(() => {
   console.warn("Hardcode Dark Mode: could not restore open documents.");
 });
 

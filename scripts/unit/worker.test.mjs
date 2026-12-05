@@ -360,10 +360,67 @@ test("session restoration finishes after applying assets to retained documents",
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(h.state.scripts.length, 0, "session restoration does not rewrite persistent registrations");
     assert.equal(completed, false, "restoration includes applying assets to existing pages");
+    assert.equal(h.state.documentsRestored, false, "a pending document must not be marked restored before its assets arrive");
   } finally { releaseProbe?.(); await h.ready; }
   assert.equal(h.state.inserted.length, 1);
   assert.equal(h.state.executed.length, 2);
   assert.equal(h.state.documentsRestored, true);
+});
+
+test("session restoration waits for embedded documents before committing its completion marker", async () => {
+  const h = worker(1000, undefined, { documentsRestored: false, sites: [{ origin: "https://child.test", enabled: true }] });
+  const insert = h.api.scripting.insertCSS;
+  let releaseInsert, completed = false;
+  h.api.scripting.insertCSS = call => new Promise(resolve => {
+    releaseInsert = async () => { await insert(call); resolve(); };
+  });
+  h.ready.then(() => { completed = true; });
+  try {
+    for (let turn = 0; !releaseInsert && turn < 100; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof releaseInsert, "function", "restoration must reach a listed iframe under an unlisted top-level page");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(completed, false, "background document work is part of session restoration");
+    assert.equal(h.state.documentsRestored, false);
+    assert.equal(h.state.inserted.length, 0);
+  } finally { await releaseInsert?.(); await h.ready; }
+  assert.equal(h.state.documentsRestored, true);
+  assert.deepEqual(h.state.inserted.map(call => clone(call.target.documentIds)), [["child"]]);
+  assert(h.state.executed.some(call => call.files?.includes("content/start.js")), "the marker follows controller delivery, not only CSS insertion");
+});
+
+test("failed foreground and embedded restoration remain retryable on the next worker wake", async () => {
+  for (const origin of ["https://parent.test", "https://child.test"]) {
+    const sites = [{ origin, enabled: true }];
+    const failed = worker(1000, undefined, { documentsRestored: false, sites });
+    failed.state.fail = "injection";
+    await failed.ready;
+    assert.equal(failed.state.documentsRestored, false, `${origin}: an incomplete application cannot commit completion`);
+    assert.equal(failed.state.inserted.length, 0);
+    const retry = worker(1000, undefined, { documentsRestored: failed.state.documentsRestored, sites: clone(failed.state.sites) });
+    await retry.ready;
+    assert.equal(retry.state.documentsRestored, true);
+    assert.equal(retry.state.inserted.length, 1, "a later wake retries the retained document without a settings change");
+  }
+});
+
+test("a superseding durable library change is not blocked by restoration and prevents stale completion", async () => {
+  const origin = "https://parent.test";
+  const h = worker(1000, undefined, { documentsRestored: false, sites: [{ origin, enabled: true }] });
+  const insert = h.api.scripting.insertCSS;
+  let releaseInsert, change;
+  h.api.scripting.insertCSS = call => new Promise(resolve => {
+    releaseInsert = async () => { await insert(call); resolve(); };
+  });
+  try {
+    for (let turn = 0; !releaseInsert && turn < 100; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof releaseInsert, "function");
+    change = h.send(toggle(origin, false));
+    for (let turn = 0; h.state.sites[0].enabled && turn < 100; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.state.sites[0].enabled, false, "restoration must not hold durable writes behind a renderer");
+    assert.equal(h.state.documentsRestored, false);
+  } finally { await releaseInsert?.(); await h.ready; await change; }
+  assert.equal(h.state.documentsRestored, false, "superseded application cannot mark the newer library revision complete");
+  assert.equal(h.state.sites[0].enabled, false);
 });
 
 test("a fresh extension session restores documents without an activation event", async () => {

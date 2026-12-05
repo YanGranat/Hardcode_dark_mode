@@ -10,12 +10,11 @@
     background-color: #fff;
   }
 
-  /* Browsers clamp invert() to 100%. */
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) img,
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) video,
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) iframe,
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="background-image"] {
-    filter: invert(111%) hue-rotate(180deg) !important;
+    filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
   }
 
   html.dmx-on.dmx-site-universal:not(.dmx-mode-selected) canvas {
@@ -39,7 +38,7 @@
   /* Media compensation starts again at each independent top-layer surface. */
   @scope (:where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:fullscreen, :modal, :popover-open)) to (:fullscreen, :modal, :popover-open) {
     :scope :is(img, video, iframe, [style*="background-image"]) {
-      filter: invert(100%) hue-rotate(180deg) !important;
+      filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
     }
     :scope [style*="background-image"] :is(img, video, iframe, [style*="background-image"]) {
       filter: none !important;

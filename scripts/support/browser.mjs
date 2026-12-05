@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 export function createBrowserHarness({ server, extension = true, headless = process.env.HDM_HEADLESS === "1",
-  viewport = { width: 1000, height: 850 }, deviceScaleFactor, timeout = 0, name = "Browser", directory } = {}) {
+  viewport = { width: 1000, height: 850 }, deviceScaleFactor, timeout = 0, name = "Browser", directory,
+  extensionDirectory = project } = {}) {
   let context, scratch, watchdog, timeoutError;
 
   function deadline() {
@@ -38,7 +40,7 @@ export function createBrowserHarness({ server, extension = true, headless = proc
       executablePath: process.env.HDM_CHROMIUM || undefined, headless, viewport,
       ...(deviceScaleFactor === undefined ? {} : { deviceScaleFactor }),
       ignoreDefaultArgs: ["--disable-blink-features=AutomationControlled", ...(extension ? ["--disable-extensions"] : [])],
-      args: ["--enable-automation", ...(extension ? [`--disable-extensions-except=${project}`, `--load-extension=${project}`] : [])]
+      args: ["--enable-automation", ...(extension ? [`--disable-extensions-except=${path.resolve(extensionDirectory)}`, `--load-extension=${path.resolve(extensionDirectory)}`] : [])]
     });
     // State checks must also progress while a different test tab is foreground.
     const configured = new WeakSet();
@@ -114,11 +116,41 @@ export function createBrowserHarness({ server, extension = true, headless = proc
   return { launch, run, deadline, get scratch() { return scratch; } };
 }
 
-export function decodePng(page, png) {
-  return page.evaluate(async encoded => {
+export async function decodePng(page, png) {
+  const result = await page.evaluate(async encoded => {
     const image = new Image(); image.src = `data:image/png;base64,${encoded}`; await image.decode();
     const canvas = document.createElement("canvas"); canvas.width = image.width; canvas.height = image.height;
     const context = canvas.getContext("2d"); context.drawImage(image, 0, 0);
-    return { width: image.width, height: image.height, pixels: [...context.getImageData(0, 0, image.width, image.height).data] };
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    const compressed = new Uint8Array(await new Response(new Blob([pixels]).stream()
+      .pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < compressed.length; offset += 32768) {
+      binary += String.fromCharCode(...compressed.subarray(offset, offset + 32768));
+    }
+    return { width: image.width, height: image.height, encoded: btoa(binary) };
   }, png.toString("base64"));
+  const pixels = inflateSync(Buffer.from(result.encoded, "base64"));
+  assert.equal(pixels.length, result.width * result.height * 4, "Decoded pixel size differs");
+  return { width: result.width, height: result.height, pixels: Array.from(pixels) };
+}
+
+export async function waitForAsync(target, predicate, argument, { timeout = 30000, polling = 100 } = {}) {
+  assert(timeout > 0 && polling > 0, "Async browser waits require positive bounds");
+  let stopped = false, pollTimer, timeoutTimer;
+  const poll = async () => {
+    while (!stopped) {
+      const result = await target.evaluate(predicate, argument);
+      if (stopped) return;
+      if (result) return result;
+      await new Promise(resolve => { pollTimer = setTimeout(resolve, polling); });
+    }
+  };
+  try {
+    return await Promise.race([poll(), new Promise((_, reject) => {
+      timeoutTimer = setTimeout(() => reject(Error(`Async browser condition timed out after ${timeout}ms`)), timeout);
+    })]);
+  } finally {
+    stopped = true; clearTimeout(pollTimer); clearTimeout(timeoutTimer);
+  }
 }

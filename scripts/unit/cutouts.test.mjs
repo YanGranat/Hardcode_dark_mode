@@ -95,7 +95,13 @@ test("cutouts retain SourceGraphic within an sRGB mask without requiring secure-
   assert.match(owner.style.getPropertyValue("--hdm-cutout-filter"), /http:\/\/fixture\.test\/page#hdm-cutout-/);
   h.api.paint(new Map([[owner, 100]]), [target]);
   const counter = h.filters()[0].children.find(node => node.localName === "feComponentTransfer");
-  assert(counter.children.every(node => node.getAttribute("slope") === "-1" && node.getAttribute("intercept") === "1"));
+  for (const channel of counter.children) {
+    const slope = Number(channel.getAttribute("slope")), intercept = Number(channel.getAttribute("intercept"));
+    const samples = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1]
+      .map(value => Math.max(0, Math.min(1, slope * value + intercept)));
+    assert.deepEqual(samples, [1, 1, 0.8125, 0.5, 0.1875, 0, 0],
+      "media owners retain the same invert/contrast transfer as CSS outside protected areas");
+  }
 });
 
 test("unchanged geometry performs no writes and moving masks retain their filter identity", () => {

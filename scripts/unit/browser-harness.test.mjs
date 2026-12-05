@@ -4,7 +4,44 @@ import path from "node:path";
 import http from "node:http";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import test from "node:test";
-import { createBrowserHarness } from "../support/browser.mjs";
+import { createBrowserHarness, waitForAsync } from "../support/browser.mjs";
+
+test("async browser conditions await false results, retain arguments and stop at success", async () => {
+  let calls = 0;
+  const target = { async evaluate(predicate, argument) { calls++; return predicate(argument); } };
+  const result = await waitForAsync(target, async value => calls < 3 ? false : value, "ready", { polling: 1, timeout: 1000 });
+  assert.equal(result, "ready"); assert.equal(calls, 3);
+});
+
+test("async browser conditions propagate errors and bound unresponsive evaluations", async () => {
+  await assert.rejects(waitForAsync({ evaluate: async () => { throw Error("page gone"); } }, () => true), /page gone/);
+  let calls = 0, finish;
+  const waiting = waitForAsync({ evaluate() { calls++; return new Promise(resolve => { finish = resolve; }); } }, () => true, null,
+    { timeout: 10, polling: 1 });
+  await assert.rejects(waiting, /Async browser condition timed out/);
+  finish(false);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(calls, 1, "late false results do not restart polling after the deadline");
+});
+
+test("an always-false async browser condition reaches its deadline instead of succeeding", async () => {
+  let calls = 0;
+  await assert.rejects(waitForAsync({ async evaluate() { calls++; return false; } }, () => false, null,
+    { timeout: 10, polling: 1 }), /Async browser condition timed out/);
+  assert(calls > 0, "the false condition must actually be evaluated");
+});
+
+test("a late browser evaluation rejection stays handled after the wait has timed out", async () => {
+  let calls = 0, rejectEvaluation;
+  const waiting = waitForAsync({ evaluate() {
+    calls++;
+    return new Promise((_, reject) => { rejectEvaluation = reject; });
+  } }, () => true, null, { timeout: 10, polling: 1 });
+  await assert.rejects(waiting, /Async browser condition timed out/);
+  rejectEvaluation(Error("evaluation ended after timeout"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1, "a late rejection does not start another evaluation");
+});
 
 test("browser harness owns its profiles, launch policy and complete disposal", async t => {
   const base = path.resolve(process.env.HDM_TEMP_DIR || fileURLToPath(new URL("../../temporary_files", import.meta.url)));
@@ -86,6 +123,16 @@ export const chromium = { async launchPersistentContext(profile, options) {
         const { options } = state.launches.at(-1);
         assert.equal(options.headless, true);
         assert(options.args.every(value => !value.startsWith("--load-extension=") && !value.startsWith("--disable-extensions-except=")));
+      });
+      assert(!fs.existsSync(harness.scratch));
+    });
+    await t.test("artifact checks load only the explicitly selected extension directory", async () => {
+      const extensionDirectory = path.join(owned, "runtime"), harness = createBrowserHarness({ extensionDirectory });
+      await harness.run(async () => {
+        await harness.launch();
+        const { options } = state.launches.at(-1);
+        assert.deepEqual(options.args.filter(value => value.startsWith("--load-extension=") || value.startsWith("--disable-extensions-except=")),
+          [`--disable-extensions-except=${extensionDirectory}`, `--load-extension=${extensionDirectory}`]);
       });
       assert(!fs.existsSync(harness.scratch));
     });

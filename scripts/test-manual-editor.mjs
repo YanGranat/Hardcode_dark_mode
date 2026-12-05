@@ -55,6 +55,7 @@ await harness.run(async () => {
     await page.waitForFunction(value => document.documentElement.classList.contains('dmx-mode-selected') === (value === 'selected'), value);
   };
   const capture = async selector => {
+    await page.bringToFront();
     const png = await page.locator(selector).screenshot();
     return decodePng(page, png);
   };
@@ -251,7 +252,7 @@ await harness.run(async () => {
   imagePaths.push(['#slot-host', '#selected-slot-wrapper']);
   for (const rulePath of imagePaths) assert.equal((await send({ type: 'hdm-inversion-save', origin, rule: { path: rulePath, label: 'Media fixture' } })).ok, true);
   const filter = selector => page.locator(selector).evaluate(node => getComputedStyle(node).filter);
-  const inverse = 'invert(0.9) hue-rotate(180deg)', counter = 'invert(1) hue-rotate(180deg)';
+  const inverse = 'invert(0.9) hue-rotate(180deg)', counter = 'invert(1) contrast(1.25) hue-rotate(180deg)';
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#reference-region')).filter === 'invert(0.9) hue-rotate(180deg)');
   for (const selector of ['#reference-region', '#shadow-region', '#cross-region', '#direct-image', '#direct-canvas', '#direct-background', '#selected-slot-wrapper']) {
     assert.equal(await filter(selector), inverse, `Explicit selection must own one inversion: ${selector}`);
@@ -271,7 +272,7 @@ await harness.run(async () => {
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#dynamic-image')).filter === 'none');
   samePixels(mediaInterior(await capture('#dynamic-image')), mediaInterior(referenceMedia), 'Changing inline backgrounds must not add double compensation');
   await page.evaluate(() => document.querySelector('#dynamic-background').style.removeProperty('background-image'));
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#dynamic-image')).filter === 'invert(1) hue-rotate(180deg)');
+  await page.waitForFunction(expected => getComputedStyle(document.querySelector('#dynamic-image')).filter === expected, counter);
   assert.equal(await filter('#dynamic-background'), 'none');
   console.log('PASS selected media, nested rules, shadow and slot ownership, live background changes and untouched pixels');
 

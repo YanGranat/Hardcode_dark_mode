@@ -42,6 +42,7 @@ await harness.run(async () => {
   const origin = "http://127.0.0.1";
   const stored = () => popup.evaluate(async () => (await chrome.storage.local.get('universalSites')).universalSites[0]);
   const capture = async selector => {
+    await page.bringToFront();
     const png = await page.locator(selector).screenshot();
     return decodePng(page, png);
   };

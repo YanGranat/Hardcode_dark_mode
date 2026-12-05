@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createBrowserHarness } from "./support/browser.mjs";
+import { createBrowserHarness, waitForAsync } from "./support/browser.mjs";
 
 const server = http.createServer((_, response) => {
   response.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -203,30 +203,57 @@ await harness.run(async () => {
   await send({ type: "hdm-universal-set-mode", origin: "http://127.0.0.1", mode: "selected" });
   console.log("PASS attribute and inline-style selectors update and release matches in both modes");
 
+  await worker.evaluate(async () => {
+    await sessionRestoration;
+    await operationQueue;
+    await applicationQueue;
+  });
+  await popup.evaluate(tabId => chrome.scripting.executeScript({ target: { tabId },
+    func: () => globalThis.__hardcodeDarkModeUniversalController.refresh() }), tabId);
+  await page.bringToFront();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const failedRefresh = await popup.evaluate(async tabId => (await chrome.scripting.executeScript({
     target: { tabId }, func: async () => {
       const original = chrome.runtime.sendMessage;
-      let failed = false;
-      chrome.runtime.sendMessage = function (...args) {
-        if (!failed && args[0]?.type === "hdm-document-access") { failed = true; return Promise.reject(Error("worker unavailable")); }
-        return original.apply(this, args);
+      const probe = globalThis.__hdmRetryProbe = { attempts: 0, successful: 0 };
+      globalThis.__hdmRestoreRetryProbe = () => {
+        chrome.runtime.sendMessage = original;
+        delete globalThis.__hdmRetryProbe;
+        delete globalThis.__hdmRestoreRetryProbe;
       };
-      try { return await globalThis.__hardcodeDarkModeUniversalController.refresh(); }
-      finally { chrome.runtime.sendMessage = original; }
+      chrome.runtime.sendMessage = function (...args) {
+        if (args[0]?.type !== "hdm-document-access") return original.apply(this, args);
+        if (++probe.attempts === 1) return Promise.reject(Error("worker unavailable"));
+        return original.apply(this, args).then(response => {
+          if (response?.ok && response.allowed) probe.successful++;
+          return response;
+        });
+      };
+      return globalThis.__hardcodeDarkModeUniversalController.refresh();
     }
   }))[0].result, tabId);
   assert.equal(failedRefresh, false);
-  await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
+  try {
+    await waitForAsync(popup, async tabId => {
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => globalThis.__hdmRetryProbe });
+      return result.attempts >= 2 && result.successful >= 1;
+    }, tabId, { timeout: 5000, polling: 100 });
+  } finally {
+    await popup.evaluate(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => globalThis.__hdmRestoreRetryProbe() }), tabId);
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dmx-on")), true);
   console.log("PASS a transient worker failure recovers without another settings change");
 
   await page.evaluate(() => { window.documentToken = crypto.randomUUID(); });
   const token = await page.evaluate(() => window.documentToken);
   const extension = `chrome-extension://${new URL(worker.url()).host}`;
   const detail = await context.newPage();
-  await detail.goto(`chrome://extensions/?id=${new URL(worker.url()).host}`);
+  await detail.goto("chrome://extensions/");
   const developer = detail.locator("#devMode");
   if (!(await developer.evaluate(element => element.checked))) await developer.click();
-  await detail.locator("extensions-detail-view #dev-reload-button").click({ timeout: 5000 });
+  await detail.locator(`extensions-item[id="${new URL(worker.url()).host}"] #dev-reload-button`).click({ timeout: 5000 });
+  await detail.goto(`chrome://extensions/?id=${new URL(worker.url()).host}`);
+  await page.bringToFront();
   popup = await context.newPage();
   const retryUntil = Date.now() + 5000;
   while (true) {
@@ -250,14 +277,22 @@ await harness.run(async () => {
   assert.equal(resumed.warning ?? null, null, "reloaded document application must finish");
   await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"), null, { polling: 100 });
   const toggle = detail.locator("extensions-detail-view #enableToggle");
+  async function setExtensionEnabled(enabled) {
+    assert.equal(await detail.evaluate(() => document.querySelector("extensions-manager").shadowRoot
+      .querySelector("extensions-detail-view").data.state), enabled ? "DISABLED" : "ENABLED");
+    await toggle.focus();
+    await toggle.press("Space");
+    await detail.waitForFunction(enabled => document.querySelector("extensions-manager").shadowRoot
+      .querySelector("extensions-detail-view").data.state === (enabled ? "ENABLED" : "DISABLED"), enabled);
+  }
   for (let index = 0; index < 3; index++) {
     const currentWorker = context.serviceWorkers().find(worker => worker.url().startsWith(extension));
     await currentWorker.evaluate(() => sessionRestoration);
-    await toggle.click();
+    await setExtensionEnabled(false);
     await page.evaluate(index => { document.documentElement.classList.add(`disabled-update-${index}`); }, index);
     await page.waitForFunction(() => !document.documentElement.classList.contains("dmx-on"), null, { polling: 100 });
     const waking = context.waitForEvent("serviceworker", { predicate: worker => worker.url().startsWith(extension), timeout: 5000 });
-    await toggle.click();
+    await setExtensionEnabled(true);
     const restoredWorker = await waking;
     await restoredWorker.evaluate(() => sessionRestoration);
     await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"), null, { timeout: 5000, polling: 100 });

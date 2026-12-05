@@ -2,11 +2,16 @@
   const media = 'img, video, iframe, [style*="background-image"]';
   const { parent, composedParent, resolveRule, resolveRules, inside } = HdmSelectors;
   const ruleKey = HdmRules.identity;
+  const hasPseudo = selector => /:/.test(selector
+    .replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\(?:[0-9a-f]{1,6}\s?|[\s\S])/gi, "")
+    .replace(/:nth-of-type\(\d+\)/g, ""));
   function create(getShadowRoots, kind = "exclude") {
     const invert = kind === "invert";
     const attribute = invert ? "data-hdm-inverted" : "data-hdm-excluded";
     let rules = [], protections = [], active = false, preview = null, editorDraft = null, picker = null, frame = 0;
     let geometryFrame = 0, owners = new Map(), protectedTargets = [], suspendProtection = false, geometryNeeded = false, legacyCoversRoot = false, coveringRule = null;
+    let stateTimer = 0, stateRules = [], stateResults = [];
+    const stateEvents = ["input", "change", "focusin", "focusout", "pointerover", "pointerout"];
     let boundaries = new Set();
     const toggleScopes = new WeakSet(), toggleEvents = ["beforetoggle", "toggle"];
     const cutouts = invert ? HdmCutouts.create() : null;
@@ -110,20 +115,44 @@
         trackGeometry();
       });
     }
+    function trackState() {
+      clearTimeout(stateTimer);
+      stateTimer = 0;
+      if (!active || !stateRules.length || document.hidden) return;
+      stateTimer = setTimeout(() => {
+        stateTimer = 0;
+        const results = stateRules.map(stateResult);
+        if (results.some(({ elements, overflow }, index) => overflow !== stateResults[index].overflow ||
+            elements.length !== stateResults[index].elements.length ||
+            elements.some((element, position) => element !== stateResults[index].elements[position]))) schedule();
+        trackState();
+      }, 100);
+    }
+    function stateResult(rule) {
+      return rule.matchAll ? HdmSelectors.resolveGroupResult(rule)
+        : { elements: resolveRules([rule]), overflow: false };
+    }
+    function stateChanged() {
+      if (stateRules.length) schedule();
+    }
     function schedule() {
       if (!frame && active && (rules.length || preview || editorDraft)) frame = requestAnimationFrame(() => { frame = 0; paint(); });
     }
     function paint() {
       const effective = active ? rules.filter(rule => rule.enabled !== false && (!editorDraft?.original || ruleKey(rule) !== ruleKey(editorDraft.original))) : [];
       if (active && editorDraft?.rule && editorDraft.rule.enabled !== false) effective.push(editorDraft.rule);
-      const paths = [...effective, ...protections, ...effective.flatMap(rule => rule.protections || []), ...(preview ? [preview] : [])]
-        .flatMap(rule => [...rule.path || [], ...rule.fallbackPath || []]);
+      const trackedRules = [...effective, ...protections, ...effective.flatMap(rule => rule.protections || []), ...(preview ? [preview] : [])];
+      const selectors = rule => [...rule.path || [], ...rule.fallbackPath || []];
+      const paths = trackedRules.flatMap(selectors);
       // Attribute names may contain CSS escapes, comments or namespace prefixes.
       usesClasses = paths.some(selector => /[.\[\\]/.test(selector));
       usesIds = paths.some(selector => /[#:\[\\]/.test(selector));
-      needsAllAttributes = paths.some(selector => /[\[\\]/.test(selector));
+      needsAllAttributes = paths.some(selector => /[\[\\]/.test(selector) || hasPseudo(selector));
       // Only the generated tag/class/ID/child/index subset is text-independent.
       usesText = paths.some(selector => /[:\[\\]/.test(selector.replace(/:nth-of-type\(\d+\)/g, "")));
+      stateRules = active ? trackedRules.filter(rule => rule.enabled !== false && selectors(rule).some(hasPseudo)) : [];
+      stateResults = stateRules.map(stateResult);
+      trackState();
       const targets = resolveRules(effective);
       protectedTargets = [];
       suspendProtection = false;
@@ -186,8 +215,8 @@
         observesAllAttributes = needsAllAttributes;
         observesText = usesText;
         for (const scope of watching) {
-          observer.observe(scope, { childList: true, characterData: usesText, subtree: true, attributes: true, attributeOldValue: invert,
-            ...(needsAllAttributes ? {} : { attributeFilter: invert ? ["id", "class", "style", "slot", "name", "open"] : ["id", "class"] }) });
+          observer.observe(scope, { childList: true, characterData: usesText, subtree: true, attributes: true, attributeOldValue: true,
+            ...(needsAllAttributes ? {} : { attributeFilter: invert ? ["id", "class", "style", "slot", "name", "open"] : ["id", "class", "style"] }) });
           // Popover events do not leave their shadow tree, so each one is watched itself.
           if (invert && scope !== document && !toggleScopes.has(scope)) {
             toggleScopes.add(scope);
@@ -203,7 +232,7 @@
         const prefix = scope === document ? rootSelector : `:host-context(${rootSelector})`;
         style.textContent = invert ? `@media screen {
           ${prefix} [${attribute}="root"] { filter: invert(90%) hue-rotate(180deg) !important; }
-          ${prefix} [data-hdm-invert-media="root"] { filter: invert(100%) hue-rotate(180deg) !important; }
+          ${prefix} [data-hdm-invert-media="root"] { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
           ${prefix} [data-hdm-invert-media="inside"],
           ${prefix} [data-hdm-invert-fullscreen="original"] { filter: none !important; }
           ${prefix} [data-hdm-invert-fullscreen="invert"] { filter: invert(90%) hue-rotate(180deg) !important; }
@@ -211,7 +240,7 @@
           ${prefix} [data-hdm-cutout="mask"] { filter: var(--hdm-cutout-filter) !important; }
           ${prefix} [data-hdm-cutout="blocked"] { filter: var(--hdm-cutout-filter) !important; }
         }` : `@media screen {
-          ${prefix} [${attribute}="root"] { filter: invert(100%) hue-rotate(180deg) !important; }
+          ${prefix} [${attribute}="root"] { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
           ${prefix} [${attribute}="root"] :is(${media}) { filter: none !important; }
           ${prefix} [${attribute}="root"]:is(:fullscreen, :modal, :popover-open),
           ${prefix} [${attribute}="root"] :is(:modal, :popover-open) { filter: none !important; }
@@ -229,6 +258,16 @@
       rules = invert ? HdmRules.normalizeInclusions(next) : HdmRules.normalizeExclusions(next);
       protections = HdmRules.normalizeExclusions(nextProtections);
       active = enabled;
+      for (const type of stateEvents) {
+        document.removeEventListener(type, stateChanged, true);
+        if (active) document.addEventListener(type, stateChanged, true);
+      }
+      window.removeEventListener("hashchange", stateChanged);
+      document.removeEventListener("visibilitychange", trackState);
+      if (active) {
+        window.addEventListener("hashchange", stateChanged);
+        document.addEventListener("visibilitychange", trackState);
+      }
       if (invert) {
         document.removeEventListener("fullscreenchange", schedule);
         document.removeEventListener("visibilitychange", trackGeometry);

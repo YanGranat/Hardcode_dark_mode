@@ -35,7 +35,7 @@
         !Array.isArray(data.sites)) throw Error("invalid_file");
     // A backup of an empty library still carries the preferences.
     const response = data.sites.length
-      ? await HdmRequests.send(() => chrome.runtime.sendMessage({ type: "hdm-library-import", sites: data.sites }), 15000, "request_timeout")
+      ? await HdmRequests.send(() => chrome.runtime.sendMessage({ type: "hdm-library-import", sites: data.sites }), 120000, "request_timeout")
       : { imported: 0 };
     const settings = Object.fromEntries(Object.entries(PREFERENCES)
       .filter(([key, allowed]) => allowed.includes(data.settings?.[key])).map(([key]) => [key, data.settings[key]]));

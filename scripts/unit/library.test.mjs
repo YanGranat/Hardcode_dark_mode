@@ -248,6 +248,34 @@ test("same-tag siblings at the top of a shadow root get a positional selector", 
   assert.deepEqual(clone(context.HdmSelectors.ruleFor(first).path), ["#host", "div:nth-of-type(1)"]);
 });
 
+test("settings imports wait for slow registration and still bound a missing response", async () => {
+  let clock = 0, resolveReply;
+  const timers = new Set(), synced = [];
+  const context = vm.createContext({
+    setTimeout(callback, delay) { const timer = { callback, at: clock + delay }; timers.add(timer); return timer; },
+    clearTimeout(timer) { timers.delete(timer); }
+  });
+  load(context, "shared/rules.js", "shared/site-utils.js", "shared/languages.js", "shared/requests.js", "shared/backup.js");
+  const chrome = { runtime: { sendMessage: () => new Promise(resolve => { resolveReply = resolve; }) },
+    storage: { sync: { set: async value => synced.push(clone(value)) } } };
+  const file = { size: 100, text: async () => JSON.stringify({ format: "custom-dark-mode-settings", version: 1,
+    sites: [{ origin: "https://parent.test" }], settings: { language: "en" } }) };
+  const advance = time => { clock = time; for (const timer of timers) if (timer.at <= time) { timers.delete(timer); timer.callback(); } };
+  const pending = context.HdmBackup.load(chrome, file);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(timers.size, 1);
+  assert([...timers].every(timer => timer.at > 70000 && timer.at <= 120000), "large imports retain a finite registration budget");
+  advance(70000); resolveReply({ ok: true, imported: 1 });
+  assert.equal(await pending, 1); assert.equal(timers.size, 0);
+  assert.deepEqual(synced, [{ language: "en" }]);
+  const refused = context.HdmBackup.load(chrome, file);
+  const rejected = assert.rejects(refused, /request_timeout/);
+  await new Promise(resolve => setImmediate(resolve));
+  advance(190000);
+  await rejected;
+  assert.equal(synced.length, 1, "an unanswered import cannot update preferences");
+});
+
 test("a settings file round-trips the library and preferences; foreign, oversized and refused files change nothing", async () => {
   const sent = [], synced = [], blobs = [];
   const library = [{ origin: "https://parent.test/path", enabled: true, addedAt: 3, mode: "selected", inclusions: [{ path: ["#work"], label: "div#work" }], junk: 1 }];

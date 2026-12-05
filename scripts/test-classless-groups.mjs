@@ -51,6 +51,7 @@ await harness.run(async () => {
     await panel.locator('[data-action="move"]').click();
   };
   const capture = async selector => {
+    await page.bringToFront();
     const png = await page.locator(selector).screenshot();
     return page.evaluate(async encoded => {
       const image = new Image(); image.src = `data:image/png;base64,${encoded}`; await image.decode();

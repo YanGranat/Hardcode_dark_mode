@@ -9,10 +9,10 @@
     const mediaSelector = 'img, video, iframe, [style*="background-image"]';
     // Mirrors styles/universal.css for content inside open shadow roots.
     const shadowMediaCSS = `@media screen {
-      :where(:host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected))) :is(${mediaSelector}) {
-        filter: invert(111%) hue-rotate(180deg) !important;
+      :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(${mediaSelector}) {
+        filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
       }
-      :where(:host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected))) [style*="background-image"] :is(${mediaSelector}),
+      :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="background-image"] :is(${mediaSelector}),
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) canvas {
         filter: none !important;
       }
@@ -22,9 +22,9 @@
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(video, img, iframe):is(:fullscreen, :modal, :popover-open) {
         filter: none !important;
       }
-      @scope (:where(:host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected))) :is(:fullscreen, :modal, :popover-open)) to (:fullscreen, :modal, :popover-open) {
-        :scope :is(${mediaSelector}) { filter: invert(100%) hue-rotate(180deg) !important; }
-        :scope [style*="background-image"] :is(${mediaSelector}) { filter: none !important; }
+      @scope (:host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:fullscreen, :modal, :popover-open)) to (:fullscreen, :modal, :popover-open) {
+        :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :scope :is(${mediaSelector}) { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
+        :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :scope [style*="background-image"] :is(${mediaSelector}) { filter: none !important; }
       }
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:modal, :popover-open)::backdrop {
         filter: brightness(10%) !important;

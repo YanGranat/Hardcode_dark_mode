@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import vm from "node:vm";
-import { createBrowserHarness, decodePng } from "./support/browser.mjs";
+import { createBrowserHarness, decodePng, waitForAsync } from "./support/browser.mjs";
 import { load } from "./support/modules.mjs";
 
 const editorText = load(vm.createContext({}), "shared/languages.js", "editor/translations.js").HdmEditorText;
@@ -40,7 +40,10 @@ await harness.run(async () => {
   const send = message => popup.evaluate(value => chrome.runtime.sendMessage(value), message);
   const origin = "http://127.0.0.1";
   const stored = () => popup.evaluate(async () => (await chrome.storage.local.get("universalSites")).universalSites[0]);
-  const capture = async selector => decodePng(page, await page.locator(selector).screenshot());
+  const capture = async selector => {
+    await page.bringToFront();
+    return decodePng(page, await page.locator(selector).screenshot());
+  };
   const samples = image => [[5, 5], [30, 30], [110, 30]].map(([x, y]) => image.pixels.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4));
   const original = samples(await capture("#slide-a"));
   const group = { path: [".slide"], label: "svg", matchAll: true, name: "Slide colors" };
@@ -93,7 +96,7 @@ await harness.run(async () => {
   await popup.waitForFunction(() => document.documentElement.lang === "en");
   await nameInput.fill("Reading desk");
   await firstRow.locator(":scope > .rule-settings > .rule-name-form > .rule-name-save").click();
-  await popup.waitForFunction(async () => (await chrome.storage.local.get("universalSites")).universalSites[0].inclusions[0].name === "Reading desk");
+  await waitForAsync(popup, async () => (await chrome.storage.local.get("universalSites")).universalSites[0].inclusions[0].name === "Reading desk");
   assert.match(await firstRow.locator(":scope > .rule-heading > .rule-title").textContent(), /Reading desk/);
   assert.equal(await nameInput.inputValue(), "Reading desk");
   const childToggle = firstRow.locator(".rule-child-list .rule-enabled");
@@ -117,7 +120,7 @@ await harness.run(async () => {
   await parentToggle.click(); await ready();
   await nameInput.fill("Reading workspace");
   await firstRow.locator(":scope > .rule-settings > .rule-name-form > .rule-name-save").click();
-  await popup.waitForFunction(async () => (await chrome.storage.local.get("universalSites")).universalSites[0].inclusions[0].name === "Reading workspace");
+  await waitForAsync(popup, async () => (await chrome.storage.local.get("universalSites")).universalSites[0].inclusions[0].name === "Reading workspace");
   console.log("PASS popup controls rename and independently pause nested and parent rules");
 
   const show = async (kind, rule, owner = null) => {
@@ -148,7 +151,7 @@ await harness.run(async () => {
   const inspection = await inspectionState();
   await viewer.getByRole("button", { name: "Move panel down", exact: true }).click();
   assert.equal(await viewer.locator(".panel").evaluate(panel => panel.getBoundingClientRect().bottom),
-    (await page.evaluate(() => innerHeight)) - 12, "the lower panel remains reachable within the viewport");
+    (await page.evaluate(() => document.documentElement.clientHeight)) - 12, "the lower panel remains reachable within the viewport");
   assert.deepEqual(await inspectionState(), inspection, "moving the panel retains match counts, outlines and current selection");
   assert.equal(JSON.stringify(await stored()), before, "panel placement never changes saved rules");
   await viewer.getByRole("button", { name: "Move panel up", exact: true }).click();

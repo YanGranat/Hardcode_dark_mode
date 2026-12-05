@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
-import { createBrowserHarness, decodePng } from "./support/browser.mjs";
+import { createBrowserHarness, decodePng, waitForAsync } from "./support/browser.mjs";
 
 // Browser checks for editor persistence, top-layer rendering and library operations.
 const red = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="rgb(255,0,0)"/></svg>');
@@ -492,7 +492,7 @@ await harness.run(async () => {
     const empty = path.join(harness.scratch, "empty.json");
     fs.writeFileSync(empty, JSON.stringify({ format: "custom-dark-mode-settings", version: 1, sites: [], settings: { librarySort: "oldest" } }));
     await options.locator("#file").setInputFiles(empty);
-    await options.waitForFunction(async () => (await chrome.storage.sync.get("librarySort")).librarySort === "oldest");
+    await waitForAsync(options, async () => (await chrome.storage.sync.get("librarySort")).librarySort === "oldest");
     assert.equal(await options.locator("#status").evaluate(element => element.classList.contains("error")), false);
     assert.deepEqual(await stored(), before, "an empty backup changes no site");
     await options.evaluate(() => chrome.storage.sync.set({ librarySort: "alphabetical" }));
