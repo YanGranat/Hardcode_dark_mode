@@ -157,25 +157,32 @@ await harness.run(async () => {
   harness.deadline();
 
   const beforeQueuedClose = await stored();
+  await page.evaluate(() => {
+    window.queuedCloseRemounts = 0;
+    window.addEventListener("keydown", function remountBeforeCancel(event) {
+      if (event.key !== "Enter" || !event.composedPath().some(node => node.dataset?.action === "cancel")) return;
+      window.removeEventListener("keydown", remountBeforeCancel, true);
+      window.queuedCloseRemounts++;
+      const target = document.querySelector('#slide-a'), replacement = target.cloneNode(true);
+      for (const node of [replacement, ...replacement.querySelectorAll('*')]) {
+        for (const name of node.getAttributeNames()) if (name.startsWith('data-hdm-')) node.removeAttribute(name);
+        node.style?.removeProperty('--hdm-cutout-filter');
+      }
+      target.remove();
+      window.dispatchEvent(new Event('scroll'));
+      queueMicrotask(() => document.querySelector('#stage').append(replacement));
+    }, true);
+  });
   await editWorkspace();
   while (await panel.locator('[data-action="removeException"]').count()) {
     await panel.locator('[data-action="removeException"]').last().click();
   }
   await panel.locator('[data-action="addException"]').click();
   await choose('#slide-a');
-  await page.evaluate(() => {
-    const target = document.querySelector('#slide-a'), replacement = target.cloneNode(true);
-    for (const node of [replacement, ...replacement.querySelectorAll('*')]) {
-      for (const name of node.getAttributeNames()) if (name.startsWith('data-hdm-')) node.removeAttribute(name);
-      node.style?.removeProperty('--hdm-cutout-filter');
-    }
-    const host = document.querySelector('[data-hdm-picker]');
-    target.remove();
-    window.dispatchEvent(new Event('scroll'));
-    host.shadowRoot.querySelector('[data-action="cancel"]').click();
-    document.querySelector('#stage').append(replacement);
-  });
+  await panel.locator('[data-action="cancel"]').focus();
+  await page.keyboard.press("Enter");
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(() => window.queuedCloseRemounts), 1, "native cancellation must exercise the queued replacement");
   assert.equal(await page.locator('[data-hdm-picker]').count(), 0);
   assert.deepEqual(await stored(), beforeQueuedClose, 'A queued redraw after cancellation must not commit or replace the persisted bundle');
   sameColors(await capture('#slide-a'), original, 'Closing before a queued redraw restores persisted slide protection after remount');

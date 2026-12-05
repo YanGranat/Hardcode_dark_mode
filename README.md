@@ -51,7 +51,7 @@ Requires Node.js 22 or newer:
 node scripts/check-all.mjs
 ```
 
-This runs static checks and unit tests. GitHub Actions also runs the headless browser suites with Playwright 1.63.0. To run every browser suite locally, set `HDM_PLAYWRIGHT_PATH` to an installed `playwright-core/index.mjs` and `HDM_CHROMIUM` to its full Chromium executable, then run `node scripts/check-all.mjs --browser`. Without Playwright configured, browser checks are skipped. Suites use isolated profiles and most need window focus.
+This runs static checks and unit tests. GitHub Actions also runs the headless browser suites with Playwright 1.63.0. To run every browser suite locally, set `HDM_PLAYWRIGHT_PATH` to an installed `playwright-core/index.mjs` and `HDM_CHROMIUM` to its full Chromium executable, then run `node scripts/check-all.mjs --browser`. Without Playwright configured, browser checks are skipped. Suites use isolated profiles. Set `HDM_HEADLESS=1` to run supported suites headlessly; native popup checks still open an isolated browser window.
 
 ## License
 

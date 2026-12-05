@@ -25,8 +25,9 @@ test("document probes notify only changed library origins, including related fra
     const events = [], context = { URL, Event: class { constructor(type) { this.type = type; } },
       location, args: probe.args,
       document: { documentElement: { classList: { contains: () => marked } }, dispatchEvent: event => events.push(event.type) } };
-    vm.runInNewContext(`(${probe.func.toString()})(...args)`, context);
+    const result = vm.runInNewContext(`(${probe.func.toString()})(...args)`, context);
     assert.deepEqual(events, count ? ["hdm-controller-replace"] : []);
+    if (location instanceof URL) assert.equal(result, `${location.protocol}//${location.hostname}`);
   }
 });
 
@@ -62,6 +63,9 @@ test("rapid saves finish while the previous page request is still pending", { ti
   const { state, send, api } = worker(500);
   await send(add("https://parent.test"));
   await send(add("https://child.test"));
+  while (!state.executed.some(call => call.target.documentIds?.includes("child") && call.files?.includes("content/start.js"))) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
   let releaseProbe;
   const execute = api.scripting.executeScript;
   api.scripting.executeScript = arg => {
@@ -91,8 +95,8 @@ test("a stalled document probe cannot block library reads or later mutations", {
     ? new Promise(resolve => { releaseProbe = resolve; }) : execute(arg);
   const adding = send(add("https://parent.test"));
   while (!releaseProbe) await new Promise(resolve => setImmediate(resolve));
-  const snapshot = await send({ type: "hdm-universal-get-sites" });
-  assert.equal(snapshot.sites.length, 1);
+  const snapshot = await api.storage.local.get("universalSites");
+  assert.equal(snapshot.universalSites.length, 1);
   const result = await adding;
   assert.equal(result.ok, true);
   assert.equal(result.warning, "apply_incomplete");
@@ -180,9 +184,49 @@ test("a tab showing another site can neither delay a change nor raise a reload w
   };
   const reply = await send(add(origin));
   assert.equal(reply.ok, true); assert.equal(reply.warning, null);
+  while (stalled < 2) await new Promise(resolve => setImmediate(resolve));
   assert.equal(stalled, 2, "other tabs are still probed for embedded copies of the site");
   assert.deepEqual(state.inserted.map((x) => clone(x.target.documentIds)), [["parent"]]);
   assert.equal((await send(toggle(origin, false))).warning, null, "a following change is not queued behind the silent tab");
+});
+
+test("background probes start only after matching documents finish their application", async () => {
+  const h = worker(500), origin = "https://parent.test";
+  h.api.tabs.query = async () => [{ id: 2, url: "https://elsewhere.test" }, { id: 1, url: origin }];
+  let release, backgroundStarted = false;
+  h.api.tabs.sendMessage = async (id, message, options) => {
+    if (id === 2) { backgroundStarted = true; return {}; }
+    if (!options) await new Promise(resolve => { release = resolve; });
+    return {};
+  };
+  const operation = h.send(add(origin));
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(backgroundStarted, false, "an unrelated tab must not compete with the matching page");
+  release();
+  assert.equal((await operation).ok, true);
+  assert.equal(backgroundStarted, true, "embedded origins in other tabs are still updated");
+});
+
+test("a timed-out foreground page does not consume the background frame's application budget", { timeout: 2000 }, async () => {
+  const h = worker(20), origin = "https://parent.test";
+  h.api.tabs.query = async () => [{ id: 1, url: origin }, { id: 2, url: "https://elsewhere.test" }];
+  h.api.tabs.sendMessage = id => id === 1 ? new Promise(() => {}) : Promise.resolve({});
+  let injected;
+  const background = new Promise(resolve => { injected = resolve; });
+  h.api.scripting.executeScript = async call => {
+    assert.equal(call.target.tabId, 2);
+    if (call.func) return [{ documentId: "embedded", result: origin }];
+    if (call.files.includes("content/start.js")) injected();
+    return [];
+  };
+  const reply = await h.send(add(origin));
+  assert.equal(reply.warning, "apply_incomplete", "the unresponsive matching page still reports its own failure");
+  let timer;
+  try {
+    const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(Error("background injection did not start")), 500); });
+    await assert.doesNotReject(Promise.race([background, deadline]), "background injection must retain its own live budget");
+  } finally { clearTimeout(timer); }
+  assert(h.state.inserted.some(call => call.target.documentIds.includes("embedded")), "healthy embedded documents still receive the theme");
 });
 
 test("an error page in the site's own tab is not reported as an unfinished change", async () => {
@@ -284,7 +328,7 @@ test("exclusions persist through site toggles; deletion and concurrent saves pre
 });
 
 test("picker writes are limited to their sender origin and cannot mutate other site settings", async () => {
-  const { send, listener, state } = worker();
+  const { send, listener, state, api } = worker();
   const origin = "https://parent.test";
   await send(add(origin));
   await send(add("https://child.test"));
@@ -295,7 +339,7 @@ test("picker writes are limited to their sender origin and cannot mutate other s
   const reply = await new Promise(resolve => listener(message, sender, resolve));
   assert.equal(reply.ok, true);
   assert.deepEqual(reply.sites.map(site => site.origin), [origin], "picker replies contain only their own site's settings");
-  assert.equal((await send({ type: "hdm-universal-get-sites" })).sites.length, 2, "extension pages retain the full library");
+  assert.equal((await api.storage.local.get("universalSites")).universalSites.length, 2, "extension pages retain the full library");
   assert.equal(state.sites[0].exclusions.length, 1);
   await send(toggle(origin, false));
   assert.equal((await new Promise(resolve => listener(message, sender, resolve))).ok, false);
@@ -491,7 +535,7 @@ test("library entries are saved and immediately applied to matching documents", 
   assert.equal(state.sites[0].origin, "https://editor.example.com");
   assert.equal(state.inserted.length, 1);
   assert.deepEqual(clone(state.inserted[0].target.documentIds), ["editor"]);
-  assert.equal((await send({ type: "hdm-universal-get-sites" })).sites.length, 1);
+  assert.equal((await api.storage.local.get("universalSites")).universalSites.length, 1);
   await send(toggle("https://editor.example.com", false));
   assert.equal(state.sites[0].enabled, false);
   assert.equal(state.scripts.length, 0);

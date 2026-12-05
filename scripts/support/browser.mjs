@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-export function createBrowserHarness({ server, extension = true, headless = false,
+export function createBrowserHarness({ server, extension = true, headless = process.env.HDM_HEADLESS === "1",
   viewport = { width: 1000, height: 850 }, deviceScaleFactor, timeout = 0, name = "Browser", directory } = {}) {
   let context, scratch, watchdog, timeoutError;
 
@@ -40,6 +40,21 @@ export function createBrowserHarness({ server, extension = true, headless = fals
       ignoreDefaultArgs: ["--disable-blink-features=AutomationControlled", ...(extension ? ["--disable-extensions"] : [])],
       args: ["--enable-automation", ...(extension ? [`--disable-extensions-except=${project}`, `--load-extension=${project}`] : [])]
     });
+    // State checks must also progress while a different test tab is foreground.
+    const configured = new WeakSet();
+    const configureWait = target => {
+      if (!target.waitForFunction || configured.has(target)) return;
+      configured.add(target);
+      const wait = target.waitForFunction.bind(target);
+      target.waitForFunction = (predicate, argument, options) => wait(predicate, argument, { polling: 100, ...options });
+    };
+    const configurePage = page => {
+      configureWait(page);
+      for (const frame of page.frames?.() || []) configureWait(frame);
+      page.on?.("frameattached", configureWait);
+    };
+    context.on?.("page", configurePage);
+    for (const page of context.pages()) configurePage(page);
     const page = context.pages()[0] || await context.newPage();
     const session = await context.newCDPSession(page);
     try {

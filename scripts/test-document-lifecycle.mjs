@@ -34,6 +34,7 @@ await harness.run(async () => {
   const send = async message => {
     const response = await popup.evaluate(message => chrome.runtime.sendMessage(message), message);
     assert.equal(response.ok, true, response.error);
+    return response;
   };
   await send({ type: "hdm-universal-add-site", url: page.url() });
   await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
@@ -146,10 +147,17 @@ await harness.run(async () => {
     style.textContent = "#work { perspective: none; }"; document.head.append(style);
   });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.evaluate(() => document.getElementById("geometry-style").sheet.cssRules[0].style.perspective = "100px");
-  await page.waitForFunction(() => document.getElementById("work").getAttribute("data-hdm-cutout") === "blocked");
-  await page.evaluate(() => document.getElementById("geometry-style").sheet.cssRules[0].style.perspective = "none");
-  await page.waitForFunction(() => document.getElementById("work").getAttribute("data-hdm-cutout") === "mask");
+  await page.bringToFront();
+  const cssMotion = await page.evaluate(async () => {
+    for (let index = 0; index < 72; index++) await new Promise(resolve => requestAnimationFrame(resolve));
+    const rule = document.getElementById("geometry-style").sheet.cssRules[0];
+    const nextFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    rule.style.perspective = "100px"; await nextFrames();
+    const blocked = document.getElementById("work").getAttribute("data-hdm-cutout");
+    rule.style.perspective = "none"; await nextFrames();
+    return { blocked, restored: document.getElementById("work").getAttribute("data-hdm-cutout") };
+  });
+  assert.deepEqual(cssMotion, { blocked: "blocked", restored: "mask" }, "CSSOM-only safety changes apply within rendering frames, including after idle");
   await page.locator("#geometry-style").evaluate(element => element.remove());
   console.log("PASS cached geometry retains CSSOM-only safety transitions");
 
@@ -177,8 +185,8 @@ await harness.run(async () => {
     await send({ type: "hdm-inversion-remove", origin: "http://127.0.0.1", path: [path] });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   }
-  const current = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "hdm-universal-get-sites" }));
-  const previousRule = current.sites.find(site => site.origin === "http://127.0.0.1").inclusions.find(rule => rule.path[0] === "#work");
+  const current = await popup.evaluate(() => chrome.storage.local.get("universalSites"));
+  const previousRule = current.universalSites.find(site => site.origin === "http://127.0.0.1").inclusions.find(rule => rule.path[0] === "#work");
   await send({ type: "hdm-inversion-save", origin: "http://127.0.0.1", previousRule,
     rule: { ...previousRule, protections: [{ path: ['[data-original="yes"]'] }] } });
   await page.waitForFunction(() => !document.getElementById("work").hasAttribute("data-hdm-cutout"));
@@ -238,15 +246,21 @@ await harness.run(async () => {
   assert.equal(await page.evaluate(() => window.documentToken), token, "extension replacement does not navigate the page");
   assert.deepEqual(pageErrors, [], "document lifecycle changes do not throw into the page");
   console.log("PASS native extension reload retires stale controllers before later toggles");
-  await send({ type: "hdm-universal-set-enabled", origin: "http://127.0.0.1", enabled: true });
-  await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
+  const resumed = await send({ type: "hdm-universal-set-enabled", origin: "http://127.0.0.1", enabled: true });
+  assert.equal(resumed.warning ?? null, null, "reloaded document application must finish");
+  await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"), null, { polling: 100 });
   const toggle = detail.locator("extensions-detail-view #enableToggle");
   for (let index = 0; index < 3; index++) {
+    const currentWorker = context.serviceWorkers().find(worker => worker.url().startsWith(extension));
+    await currentWorker.evaluate(() => sessionRestoration);
     await toggle.click();
     await page.evaluate(index => { document.documentElement.classList.add(`disabled-update-${index}`); }, index);
-    await page.waitForFunction(() => !document.documentElement.classList.contains("dmx-on"));
+    await page.waitForFunction(() => !document.documentElement.classList.contains("dmx-on"), null, { polling: 100 });
+    const waking = context.waitForEvent("serviceworker", { predicate: worker => worker.url().startsWith(extension), timeout: 5000 });
     await toggle.click();
-    await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"), null, { timeout: 5000 });
+    const restoredWorker = await waking;
+    await restoredWorker.evaluate(() => sessionRestoration);
+    await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"), null, { timeout: 5000, polling: 100 });
     assert.equal(await page.evaluate(() => window.documentToken), token, "re-enabling does not reload an open document");
   }
   console.log("PASS native extension re-enable restores an open document");

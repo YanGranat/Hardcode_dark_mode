@@ -1,4 +1,8 @@
 (function exposeController(global) {
+  function isTransparent(color) {
+    return color === "transparent" || /^rgba\([^)]*,\s*0(?:\.0+)?%?\s*\)$/i.test(color) ||
+      /\/\s*0(?:\.0+)?%?\s*\)$/.test(color);
+  }
   function create() {
     const shadowStyleAttribute = "data-hdm-universal-shadow-style";
     const bodyStyleAttribute = "data-hdm-universal-body-style";
@@ -28,7 +32,7 @@
     }`;
     let enabled = false;
     let mode = "page";
-    let currentSite = null, currentAccess = false, matchViewer = null;
+    let currentSite = null, currentAccess = false, accessDenied = false, matchViewer = null;
     let revision = 0;
     let observer = null;
     let rootObserver = null;
@@ -100,15 +104,12 @@
         backgroundObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
         backgroundObserver?.observe(backgroundBody, { attributes: true, attributeFilter: ["class", "style"] });
       }
-      const transparent = (color) => {
-        return color === "transparent" || /(?:,|\/)\s*0(?:\.0+)?%?\s*\)$/.test(color);
-      };
       // The provisional canvas must not count as the site's own background.
       endBoot();
       const body = getComputedStyle(document.body), root = getComputedStyle(document.documentElement);
       const fallbackVisible = bodyStyle?.isConnected && root.backgroundColor === "rgb(255, 255, 255)";
       // Preserve the html background that normally paints through a clear body.
-      if (!transparent(body.backgroundColor) || (!transparent(root.backgroundColor) && !fallbackVisible) ||
+      if (!isTransparent(body.backgroundColor) || (!isTransparent(root.backgroundColor) && !fallbackVisible) ||
           root.backgroundImage !== "none" || body.backgroundImage !== "none") { bodyStyle?.remove(); bodyStyle = null; return; }
       if (!bodyStyle) {
         bodyStyle = document.createElement("style"); bodyStyle.setAttribute(bodyStyleAttribute, "");
@@ -202,32 +203,48 @@
       bodyStyle = null;
     }
 
+    function applySite(site, active) {
+      currentSite = site || null;
+      mode = site?.mode || "page";
+      if (active) enable();
+      else disable();
+      exclusions.set(site?.exclusions, Boolean(active) && mode === "page");
+      inclusions.set(site?.inclusions, Boolean(active) && mode === "selected", site?.protections);
+    }
+
     async function refresh(retrying = false) {
       if (!alive()) return false;
       clearTimeout(retryTimer); retryTimer = null;
       if (!retrying) retryAttempt = 0;
       const request = ++revision;
+      let settingsApplied = false;
       try {
         const origin = pageOrigin();
-        const [stored, access] = await Promise.all([
-          chrome.storage.local.get({ universalSites: [] }),
-          HdmRequests.send(() => chrome.runtime.sendMessage({ type: "hdm-document-access", origin }), 3000, "timeout")
-        ]);
+        // Browser-authorized injection can paint saved settings while the worker wakes.
+        // Capture rejection immediately even if the independent storage read is slower.
+        const accessResult = HdmRequests.send(() => chrome.runtime.sendMessage({ type: "hdm-document-access", origin }), 3000, "timeout")
+          .then(access => ({ access }), error => ({ error }));
+        const stored = await chrome.storage.local.get({ universalSites: [] });
         if (!alive() || request !== revision) return false;
-        retryAttempt = 0;
         const site = HdmSites.normalizeLibrary(stored.universalSites).find(site => site.origin === origin);
-        currentSite = site || null; currentAccess = access?.ok === true && access.allowed === true;
         matchViewer?.close();
-        const active = site?.enabled && access?.ok === true && access.allowed === true;
-        mode = site?.mode || "page";
-        if (active) enable();
-        else disable();
-        exclusions.set(site?.exclusions, Boolean(active) && mode === "page");
-        inclusions.set(site?.inclusions, Boolean(active) && mode === "selected", site?.protections);
+        const provisionalActive = Boolean(site?.enabled && !accessDenied);
+        applySite(site, provisionalActive);
+        settingsApplied = true;
+        const { access, error } = await accessResult;
+        if (!alive() || request !== revision) return false;
+        if (error) throw error;
+        if (typeof access.allowed !== "boolean") throw Error("worker_error");
+        retryAttempt = 0;
+        currentAccess = access.allowed;
+        accessDenied = !access.allowed;
+        const verifiedActive = Boolean(site?.enabled && currentAccess);
+        if (verifiedActive !== provisionalActive) applySite(site, verifiedActive);
         return true;
       } catch (error) {
         if (alive() && request === revision) {
-          currentAccess = false; matchViewer?.close(); disable();
+          currentAccess = false; matchViewer?.close();
+          if (!settingsApplied) disable();
           if (retryAttempt < retryDelays.length) retryTimer = setTimeout(() => {
             retryTimer = null;
             if (request === revision && alive()) void refresh(true);
@@ -284,5 +301,5 @@
 
     return { refresh };
   }
-  global.HdmThemeController = { create };
+  global.HdmThemeController = { create, isTransparent };
 })(globalThis);

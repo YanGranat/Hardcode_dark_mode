@@ -17,7 +17,7 @@ document.getElementById('shadow-host').attachShadow({mode:'open'}).innerHTML='<d
 </body></html>`;
 const server = http.createServer((req, res) => { res.setHeader("Content-Type", "text/html"); res.end(fixture); });
 let context;
-const harness = createBrowserHarness({ server, viewport: { width: 1000, height: 700 }, timeout: 45000 });
+const harness = createBrowserHarness({ server, headless: false, viewport: { width: 1000, height: 700 }, timeout: 45000 });
 const { deadline } = harness;
 await harness.run(async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -164,7 +164,7 @@ await harness.run(async () => {
   await panel.locator('[data-action="larger"]').click();
   await panel.locator('[data-action="save"]').click();
   await panel.waitFor({ state: "detached" });
-  let saved = (await send({ type: "hdm-universal-get-sites" })).sites[0];
+  let saved = await popup.evaluate(async () => (await chrome.storage.local.get("universalSites")).universalSites[0]);
   assert.deepEqual(saved.exclusions[0].path, ["#subscribe"]);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#subscribe").hasAttribute("data-hdm-excluded"));
@@ -184,7 +184,7 @@ await harness.run(async () => {
   deadline();
   await pick(); await clickTarget("#dark-box");
   await panel.locator('[data-action="save"]').click(); await panel.waitFor({ state: "detached" });
-  saved = (await send({ type: "hdm-universal-get-sites" })).sites[0];
+  saved = await popup.evaluate(async () => (await chrome.storage.local.get("universalSites")).universalSites[0]);
   assert(saved.exclusions.some(rule => rule.path.length === 2));
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#shadow-host").shadowRoot.querySelector("#dark-box").hasAttribute("data-hdm-excluded"));

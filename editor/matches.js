@@ -32,7 +32,8 @@
     const relocate = document.createElement("button"); relocate.type = "button"; relocate.className = "move";
     relocate.title = text.moveDown; relocate.setAttribute("aria-label", relocate.title);
     relocate.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l4-4 4 4M12 4v16m-4-4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    relocate.addEventListener("click", () => {
+    relocate.addEventListener("click", event => {
+      if (!event.isTrusted) return;
       const bottom = panel.style.bottom === "12px";
       panel.style.top = bottom ? "12px" : "auto"; panel.style.bottom = bottom ? "auto" : "12px";
       relocate.title = bottom ? text.moveDown : text.moveUp; relocate.setAttribute("aria-label", relocate.title);
@@ -76,7 +77,7 @@
     }
     function button(label, action) {
       const button = document.createElement("button"); button.type = "button";
-      button.textContent = label; button.addEventListener("click", action);
+      button.textContent = label; button.addEventListener("click", event => { if (event.isTrusted) action(event); });
       shadow.querySelector(".buttons").append(button); return button;
     }
     const previous = button(text.previous, () => locate(index - 1));

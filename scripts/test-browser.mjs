@@ -218,7 +218,7 @@ await harness.run(async () => {
   await dark(reopened, false);
   await reopened.reload(); await dark(reopened, false);
   await remove("http://127.0.0.1");
-  assert.equal((await send({ type: "hdm-universal-get-sites" })).sites.length, 0);
+  assert.equal(await popup.evaluate(async () => (await chrome.storage.local.get("universalSites")).universalSites.length), 0);
   console.log("PASS browser restart, pause/reload/remove");
   harness.deadline();
 
@@ -351,7 +351,7 @@ await harness.run(async () => {
   assert.equal(await popup.locator("#current-site-action").isEnabled(), true);
   await popup.locator("#current-site-action").click();
   assert.equal(await popup.locator("#current-site-action").isEnabled(), true);
-  await popup.waitForFunction(() => !model.isPending(), null, { timeout: 18000 });
+  await popup.waitForFunction(() => !model.isPending(), null, { timeout: 20000, polling: 100 });
   assert.match(await popup.locator("#toast").textContent(), /Ответ не получен|No response yet/);
   await popup.reload();
   await popup.waitForFunction(() => !document.getElementById("current-site-action").disabled);

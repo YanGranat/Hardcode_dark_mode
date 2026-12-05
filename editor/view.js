@@ -115,7 +115,7 @@
         element.setAttribute("aria-label", text[name]);
         element.title = text[name];
       } else element.append(document.createTextNode(text[name]));
-      element.addEventListener("click", action);
+      element.addEventListener("click", event => { if (event.isTrusted) action(event); });
       container.appendChild(element);
       return element;
     }

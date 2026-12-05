@@ -13,13 +13,15 @@ test("browser harness owns its profiles, launch policy and complete disposal", a
   const modulePath = path.join(owned, "playwright.mjs");
   const originalEntry = process.env.HDM_PLAYWRIGHT_PATH, originalBase = process.env.HDM_TEMP_DIR;
   fs.writeFileSync(modulePath, `import fs from "node:fs";
-export const state = { launches: [], closeFailures: 0, closeCalls: 0 };
+export const state = { launches: [], closeFailures: 0, closeCalls: 0, waits: [] };
 export const chromium = { async launchPersistentContext(profile, options) {
   fs.mkdirSync(profile, { recursive: true });
   if (!fs.existsSync(profile + "/fixture.txt")) fs.writeFileSync(profile + "/fixture.txt", "owned profile");
   state.launches.push({ profile, options });
+  const frame = { waitForFunction(...args) { state.waits.push(args); return Promise.resolve(true); } };
+  const page = { frames: () => [frame], waitForFunction(...args) { state.waits.push(args); return Promise.resolve(true); } };
   return {
-    pages: () => [{}],
+    pages: () => [page],
     async newCDPSession() { return {
       async send() { return { arguments: ["--disable-extensions", "--disable-blink-features=AutomationControlled"]
         .filter(value => !options.ignoreDefaultArgs.includes(value)).concat(options.args) }; },
@@ -64,7 +66,7 @@ export const chromium = { async launchPersistentContext(profile, options) {
         assert.equal(first.options.viewport.width, 321);
         assert.equal(first.options.viewport.height, 654);
         assert.equal(first.options.deviceScaleFactor, 1);
-        assert.equal(first.options.headless, false);
+        assert.equal(first.options.headless, process.env.HDM_HEADLESS === "1");
         assert(first.options.ignoreDefaultArgs.includes("--disable-blink-features=AutomationControlled"));
         assert(first.options.ignoreDefaultArgs.includes("--disable-extensions"));
         assert(first.options.args.some(value => value.startsWith("--load-extension=")));
@@ -86,6 +88,18 @@ export const chromium = { async launchPersistentContext(profile, options) {
         assert(options.args.every(value => !value.startsWith("--load-extension=") && !value.startsWith("--disable-extensions-except=")));
       });
       assert(!fs.existsSync(harness.scratch));
+    });
+    await t.test("state polling works in background tabs without overriding explicit frame polling", async () => {
+      const harness = createBrowserHarness();
+      await harness.run(async () => {
+        const context = await harness.launch(), page = context.pages()[0];
+        await page.waitForFunction(() => true, null, { timeout: 123 });
+        assert.deepEqual(state.waits.at(-1)[2], { polling: 100, timeout: 123 });
+        await page.waitForFunction(() => true, null, { polling: "raf" });
+        assert.equal(state.waits.at(-1)[2].polling, "raf");
+        await page.frames()[0].waitForFunction(() => true, null, { timeout: 123 });
+        assert.deepEqual(state.waits.at(-1)[2], { polling: 100, timeout: 123 });
+      });
     });
     await t.test("scenario failures still close servers and remove owned profiles", async t => {
       const server = http.createServer(), harness = createBrowserHarness({ server });

@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createBrowserHarness, decodePng } from "./support/browser.mjs";
+
+const server = http.createServer((request, response) => {
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.end(request.url === "/canvas"
+    ? '<!doctype html><style>body{background:black;margin:20px;height:60px}</style><div style="height:30px"></div>'
+    : `<!doctype html><style>body{margin:0;background:white}#work{width:600px;height:200px;background:white}.card{height:40px}</style>
+      <div id="work"><div id="keep">Keep</div><div id="second">Second</div><div id="counter">0</div><div id="empty"></div></div>
+      <section id="cards"><div class="card css-1abc23" id=":r1:">First</div><div class="card css-4def56" id=":r2:">Second</div></section>
+      ${"<div class=row>row</div>".repeat(3000)}`);
+});
+const harness = createBrowserHarness({ server, headless: true, name: "Render updates", timeout: 60000 });
+await harness.run(async () => {
+  harness.deadline();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const context = await harness.launch();
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup/popup.html`);
+  const page = await context.newPage(), origin = "http://127.0.0.1";
+  await page.goto(`${origin}:${server.address().port}/canvas`);
+  const send = async message => {
+    const result = await popup.evaluate(message => chrome.runtime.sendMessage(message), { origin, ...message });
+    assert.equal(result.ok, true, result.error);
+  };
+  await send({ type: "hdm-universal-add-site", url: page.url() });
+  await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
+  await page.bringToFront();
+  for (const color of ["#000000", "#000001", "#ffff00", "#ff0000"]) {
+    await page.evaluate(color => document.body.style.backgroundColor = color, color);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.locator("[data-hdm-universal-body-style]").count(), 0, color);
+    const pixel = async (x, y) => (await decodePng(page, await page.screenshot({ clip: { x, y, width: 1, height: 1 } }))).pixels;
+    const canvas = await pixel(5, 5);
+    assert.deepEqual(canvas, await pixel(100, 40), `${color}: body and canvas agree`);
+    assert.deepEqual(canvas, await pixel(100, 700), `${color}: short body fills canvas`);
+  }
+  console.log("PASS opaque zero-blue backgrounds preserve the complete canvas");
+
+  await page.goto(`${origin}:${server.address().port}/`);
+  await page.waitForFunction(() => document.documentElement.classList.contains("dmx-on"));
+  const pageFilter = await page.locator("html").evaluate(node => getComputedStyle(node).filter);
+  await page.evaluate(() => {
+    const host = document.createElement("section"), image = document.createElement("img");
+    host.id = "media-host"; image.id = "media-image";
+    document.body.append(image, host);
+    host.attachShadow({ mode: "open" }).append(document.createElement("img"));
+  });
+  await page.waitForFunction(() => document.getElementById("media-host").shadowRoot.querySelector("[data-hdm-universal-shadow-style]"));
+  const filters = await page.evaluate(() => [getComputedStyle(document.getElementById("media-image")).filter,
+    getComputedStyle(document.getElementById("media-host").shadowRoot.querySelector("img")).filter]);
+  assert.equal(filters[0], filters[1], "document and shadow media share the same compensation");
+  const tabId = await popup.evaluate(async url => (await chrome.tabs.query({})).find(tab => tab.url === url).id, page.url());
+  const isolated = async operation => (await worker.evaluate(async ({ tabId, operation }) =>
+    chrome.scripting.executeScript({ target: { tabId }, func: operation => {
+      if (operation === "install") {
+        globalThis.renderCounts = { queries: 0, spans: 0, ownership: 0 };
+        const query = Document.prototype.querySelectorAll, create = document.createElement.bind(document), owned = HdmSelectors.owned;
+        Document.prototype.querySelectorAll = function (...args) { renderCounts.queries++; return query.apply(this, args); };
+        document.createElement = function (name, ...args) { if (name === "span") renderCounts.spans++; return create(name, ...args); };
+        HdmSelectors.owned = function (...args) { renderCounts.ownership++; return owned(...args); };
+      }
+      if (operation === "reset") renderCounts.queries = renderCounts.spans = renderCounts.ownership = 0;
+      if (operation === "selection") {
+        const first = document.querySelector(".card"), rule = HdmSelectors.ruleFor(first), other = first.nextElementSibling;
+        [first.id, other.id] = [other.id, first.id]; first.className = "card css-9new99";
+        return { rule, exact: HdmSelectors.resolveRule(rule) === first, group: HdmSelectors.groupRuleFor(first) };
+      }
+      return renderCounts;
+    }, args: [operation] }), { tabId, operation }))[0].result;
+  await send({ type: "hdm-exclusion-add", rule: { path: ["#keep"] } });
+  await send({ type: "hdm-exclusion-add", rule: { path: ["#second"] } });
+  await page.waitForFunction(() => document.querySelectorAll("[data-hdm-excluded]").length === 2);
+  await isolated("install");
+  const frames = async operation => page.evaluate(async operation => {
+    for (let index = 0; index < 60; index++) {
+      if (operation === "text") document.getElementById("counter").textContent = String(index);
+      else for (const node of document.querySelectorAll(".row:nth-child(-n+65)")) node.style.transform = `translateX(${index % 2}px)`;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  }, operation);
+  await frames("text");
+  assert.equal((await isolated("counts")).queries, 0, "text-only updates must not rescan simple rules");
+  await send({ type: "hdm-universal-set-mode", mode: "selected" });
+  await send({ type: "hdm-inversion-save", rule: { path: ["#work"] } });
+  await page.waitForFunction(() => document.getElementById("work").hasAttribute("data-hdm-inverted"));
+  assert.equal(await page.locator("#work").evaluate(node => getComputedStyle(node).filter), pageFilter,
+    "selected blocks and page surfaces share the inversion formula");
+  await isolated("reset");
+  await frames("transform");
+  const counts = await isolated("counts");
+  assert.deepEqual([counts.queries, counts.spans, counts.ownership], [0, 0, 0], "unrelated transforms bypass parsing, ownership and selector scans");
+  console.log("PASS text and transform activity performs no rule scans or inline-style parsing");
+
+  await send({ type: "hdm-inversion-remove", path: ["#work"] });
+  await send({ type: "hdm-inversion-save", rule: { path: ["#empty:empty"] } });
+  const empty = page.locator("#empty");
+  await empty.waitFor({ state: "attached" });
+  await page.waitForFunction(() => document.getElementById("empty").hasAttribute("data-hdm-inverted"));
+  await empty.evaluate(node => node.textContent = "text");
+  await page.waitForFunction(() => !document.getElementById("empty").hasAttribute("data-hdm-inverted"));
+  await empty.evaluate(node => node.firstChild.data = "");
+  await page.waitForFunction(() => document.getElementById("empty").hasAttribute("data-hdm-inverted"));
+  console.log("PASS imported text-sensitive selectors retain child and character-data invalidation");
+
+  const selection = await isolated("selection");
+  assert.equal(selection.exact, true, "reassigned generated IDs cannot redirect a new rule");
+  assert(!JSON.stringify(selection.rule).includes(":r"));
+  assert.deepEqual(selection.group.path, ["div.card"]);
+  console.log("PASS generated IDs and hash classes do not own new exact or similar rules");
+});

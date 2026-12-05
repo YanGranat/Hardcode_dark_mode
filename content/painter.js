@@ -13,16 +13,23 @@
     const marked = new Set(), styles = new Map();
     const mediaMarked = new Set(), fullscreenMarked = new Set();
     let observedScopes = new Set();
-    let usesClasses = true, usesIds = true, needsAllAttributes = false, observesAllAttributes = false;
+    let usesClasses = true, usesIds = true, needsAllAttributes = false, observesAllAttributes = false, usesText = true, observesText = true;
     const observer = new MutationObserver(mutations => {
-      if (mutations.some(mutation => !mutation.attributeName?.startsWith("data-hdm-") &&
-          !(mutation.attributeName === "class" && !usesClasses) &&
-          !(mutation.attributeName === "id" && !usesIds) && !HdmSelectors.owned(mutation.target) &&
-          !(mutation.type === "childList" && [...mutation.addedNodes, ...mutation.removedNodes].every(HdmSelectors.owned)) &&
-          (mutation.attributeName !== "style" ||
-          needsAllAttributes || backgroundChanged(mutation)))) schedule();
+      if (mutations.some(affectsRules)) schedule();
     });
+    function affectsRules(mutation) {
+      const name = mutation.attributeName;
+      if (name?.startsWith("data-hdm-") || (name === "class" && !usesClasses) || (name === "id" && !usesIds)) return false;
+      if (name === "style" && !needsAllAttributes && !backgroundChanged(mutation)) return false;
+      if (mutation.type === "childList") {
+        const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+        if (!usesText && nodes.every(node => node.nodeType !== 1)) return false;
+        if (nodes.every(HdmSelectors.owned)) return false;
+      }
+      return !HdmSelectors.owned(mutation.target);
+    }
     function backgroundChanged(mutation) {
+      if (!/background|\\/i.test((mutation.oldValue || "") + (mutation.target.getAttribute("style") || ""))) return false;
       const style = document.createElement("span").style;
       style.cssText = mutation.oldValue || "";
       return style.backgroundImage !== mutation.target.style.backgroundImage;
@@ -115,6 +122,8 @@
       usesClasses = paths.some(selector => /[.\[\\]/.test(selector));
       usesIds = paths.some(selector => /[#:\[\\]/.test(selector));
       needsAllAttributes = paths.some(selector => /[\[\\]/.test(selector));
+      // Only the generated tag/class/ID/child/index subset is text-independent.
+      usesText = paths.some(selector => /[:\[\\]/.test(selector.replace(/:nth-of-type\(\d+\)/g, "")));
       const targets = resolveRules(effective);
       protectedTargets = [];
       suspendProtection = false;
@@ -171,12 +180,13 @@
       trackGeometry();
       for (const [scope, style] of styles) if (!scopes.has(scope)) { style.remove(); styles.delete(scope); }
       const watching = new Set(active && (rules.length || preview || editorDraft) ? [document, ...getShadowRoots()] : []);
-      if (needsAllAttributes !== observesAllAttributes || watching.size !== observedScopes.size || [...watching].some(scope => !observedScopes.has(scope))) {
+      if (needsAllAttributes !== observesAllAttributes || usesText !== observesText || watching.size !== observedScopes.size || [...watching].some(scope => !observedScopes.has(scope))) {
         observer.disconnect();
         observedScopes = watching;
         observesAllAttributes = needsAllAttributes;
+        observesText = usesText;
         for (const scope of watching) {
-          observer.observe(scope, { childList: true, subtree: true, attributes: true, attributeOldValue: invert,
+          observer.observe(scope, { childList: true, characterData: usesText, subtree: true, attributes: true, attributeOldValue: invert,
             ...(needsAllAttributes ? {} : { attributeFilter: invert ? ["id", "class", "style", "slot", "name", "open"] : ["id", "class"] }) });
           // Popover events do not leave their shadow tree, so each one is watched itself.
           if (invert && scope !== document && !toggleScopes.has(scope)) {

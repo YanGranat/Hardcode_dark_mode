@@ -3,6 +3,17 @@ import vm from "node:vm";
 import test from "node:test";
 import { load } from "../support/modules.mjs";
 
+test("canvas transparency depends on alpha, never the final RGB channel", () => {
+  const context = vm.createContext({});
+  load(context, "content/controller.js");
+  for (const color of ["rgb(0, 0, 0)", "rgb(255, 255, 0)", "rgb(18, 18, 0)", "color(srgb 0 0 0)", "rgba(0, 0, 0, .5)"]) {
+    assert.equal(context.HdmThemeController.isTransparent(color), false, color);
+  }
+  for (const color of ["transparent", "rgba(0, 0, 0, 0)", "rgba(1, 2, 3, 0.00)", "rgb(0 0 0 / 0%)", "color(srgb 1 1 1 / 0)"]) {
+    assert.equal(context.HdmThemeController.isTransparent(color), true, color);
+  }
+});
+
 test("repeated injection refreshes one controller instead of registering another", () => {
   let instances = 0, refreshes = 0;
   const context = vm.createContext({ HdmThemeController: { create() {
@@ -115,7 +126,7 @@ test("refresh recovery stops after a bounded number of unsuccessful attempts", a
     h.fire(delay); h.reads.at(-1).resolve(h.stored("selected")); await settled();
   }
   assert.equal(calls, 4);
-  assert.equal(h.classes.has("dmx-on"), false);
+  assert.equal(h.classes.has("dmx-on"), true, "a sleeping worker must not remove a saved theme");
   assert.equal(h.timers.size, 0, "an unavailable worker must not keep a recurring retry alive");
 });
 
@@ -161,4 +172,41 @@ test("an access request timeout also receives bounded recovery", async () => {
   h.fire(250); h.reads[1].resolve(h.stored("selected")); await settled();
   assert.equal(h.classes.has("dmx-on"), true);
   assert.equal(h.timers.size, 0);
+});
+
+test("saved settings paint before access verification and transient errors preserve them", async () => {
+  const h = retryFixture();
+  let answer;
+  h.context.chrome.runtime.sendMessage = () => new Promise(resolve => { answer = resolve; });
+  const first = h.controller.refresh(); h.reads[0].resolve(h.stored("selected"));
+  await settled();
+  assert.equal(h.classes.has("dmx-on"), true, "a pending worker does not delay saved rendering");
+  answer({ ok: false }); assert.equal(await first, false);
+  assert.equal(h.classes.has("dmx-on"), true, "transient errors do not flash back to original colors");
+  h.context.chrome.runtime.sendMessage = async () => ({ ok: true, allowed: false });
+  const denied = h.controller.refresh(); h.reads[1].resolve(h.stored("selected")); await denied;
+  assert.equal(h.classes.has("dmx-on"), false);
+  h.context.chrome.runtime.sendMessage = () => new Promise(resolve => { answer = resolve; });
+  const next = h.controller.refresh(); h.reads[2].resolve(h.stored("selected")); await settled();
+  assert.equal(h.classes.has("dmx-on"), false, "known access denial stays terminal until verified grant");
+  answer({ ok: true, allowed: true }); await next;
+  assert.equal(h.classes.has("dmx-on"), true);
+  const paused = h.stored("selected"); paused.universalSites[0].enabled = false;
+  const update = h.controller.refresh(); h.reads[3].resolve(paused); await settled();
+  assert.equal(h.classes.has("dmx-on"), false, "pause applies even while the worker is pending");
+  answer({ ok: false }); await update;
+});
+
+test("a late access grant cannot overwrite a newer denial or revive rendering on retry", async () => {
+  const h = retryFixture(), replies = [];
+  h.context.chrome.runtime.sendMessage = () => new Promise(resolve => replies.push(resolve));
+  const old = h.controller.refresh(); h.reads[0].resolve(h.stored("selected")); await settled();
+  const current = h.controller.refresh(); h.reads[1].resolve(h.stored("selected")); await settled();
+  replies[1]({ ok: true, allowed: false }); await current;
+  replies[0]({ ok: true, allowed: true });
+  assert.equal(await old, false, "a superseded decision cannot become current");
+  const retry = h.controller.refresh(); h.reads[2].resolve(h.stored("selected")); await settled();
+  assert.equal(h.classes.has("dmx-on"), false, "the newest denial still owns provisional rendering");
+  replies[2]({ ok: true, allowed: true }); await retry;
+  assert.equal(h.classes.has("dmx-on"), true);
 });

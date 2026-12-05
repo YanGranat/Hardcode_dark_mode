@@ -305,11 +305,33 @@ await harness.run(async () => {
     assert.equal(await page.locator("[data-hdm-picker] details").evaluate(element => element.open), true);
   });
 
+  await scenario("page scripts cannot activate editor controls", async page => {
+    assert.equal((await pick(page, "selected")).ok, true);
+    await click(page, "#work", 500, 200);
+    const button = page.locator('button[data-action="save"]');
+    await button.waitFor({ state: "visible" });
+    assert.equal(await button.isEnabled(), true);
+    await button.evaluate(node => {
+      node.click();
+      node.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    });
+    await frames(page);
+    assert.equal((await stored()).inclusions.length, 0, "synthetic clicks cannot save a rule");
+    assert.equal(await button.isVisible(), true);
+    await save(page);
+    assert.equal((await stored()).inclusions.length, 1, "native user input still saves normally");
+  });
+
   await scenario("page keyboard shortcuts stay inactive while the editor is open", async page => {
     assert.equal((await pick(page, "selected")).ok, true);
+    await page.evaluate(() => {
+      window.lateKeyEvents = [];
+      window.addEventListener("keydown", event => window.lateKeyEvents.push(event.key), true);
+    });
     await page.keyboard.press("k");
     await page.keyboard.press("Space");
     assert.deepEqual(await page.evaluate(() => window.keyEvents), []);
+    assert.deepEqual(await page.evaluate(() => window.lateKeyEvents), [], "later window capture handlers are intercepted too");
     await page.keyboard.press("Escape");
     await page.evaluate(() => { window.keyEvents = []; });
     await page.keyboard.press("k");

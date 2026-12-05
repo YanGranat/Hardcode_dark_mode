@@ -31,6 +31,7 @@
       return HdmSelectors.allowed(element) ? element : null;
     }
     function wheel(event) {
+      if (!event.isTrusted) return;
       event.stopImmediatePropagation();
       if (own(event) || event.ctrlKey) return;
       event.preventDefault();
@@ -60,6 +61,7 @@
       refresh();
     }
     function key(event) {
+      if (!event.isTrusted) return;
       event.stopImmediatePropagation();
       if (event.key === "Tab") {
         const controls = [
@@ -100,9 +102,9 @@
     document.addEventListener("mousedown", onPointer, true);
     document.addEventListener("pointerup", onPointer, true);
     document.addEventListener("mouseup", onPointer, true);
-    document.addEventListener("keydown", key, true);
-    document.addEventListener("keyup", stopKey, true);
-    document.addEventListener("keypress", stopKey, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", stopKey, true);
+    window.addEventListener("keypress", stopKey, true);
     document.addEventListener("wheel", wheel, { capture: true, passive: false });
     window.addEventListener("scroll", refresh, true);
     window.addEventListener("resize", refresh);
@@ -120,9 +122,9 @@
       document.removeEventListener("mousedown", onPointer, true);
       document.removeEventListener("pointerup", onPointer, true);
       document.removeEventListener("mouseup", onPointer, true);
-      document.removeEventListener("keydown", key, true);
-      document.removeEventListener("keyup", stopKey, true);
-      document.removeEventListener("keypress", stopKey, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", stopKey, true);
+      window.removeEventListener("keypress", stopKey, true);
       document.removeEventListener("wheel", wheel, true);
       host.removeEventListener("toggle", onVisibility);
       lifetime.disconnect();

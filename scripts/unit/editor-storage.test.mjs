@@ -47,7 +47,7 @@ test("editor save commits the root and all exceptions in one write without page 
   const h = await fixture();
   const bundle = root("workspace", [child(), { path: ["svg.diagram"], matchAll: true, label: "Diagrams" }]);
   const before = clone(h.state.sites);
-  await h.send({ type: "hdm-universal-get-sites" });
+  await h.api.storage.local.get("universalSites");
   assert.equal(h.writes.length, 0, "reading or discarding a local draft does not commit anything");
   h.api.tabs.query = () => assert.fail("saving must not scan tabs");
   h.api.scripting.executeScript = () => assert.fail("saving must not wait for a page");

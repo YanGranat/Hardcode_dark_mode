@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extensionName__",
-  "version": "1.2.34",
+  "version": "1.2.35",
   "minimum_chrome_version": "119",
   "description": "__MSG_extensionDescription__",
   "action": {

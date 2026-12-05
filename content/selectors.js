@@ -8,6 +8,10 @@
     return false;
   }
   const allowed = element => element instanceof Element && !["HTML", "BODY", "HEAD"].includes(element.tagName);
+  function stableToken(value) {
+    return Boolean(value) && !/^(?:dmx-|hdm-|:|radix-|headlessui-|ember\d|mui-\d|css-[a-z0-9]+$|sc-[a-zA-Z0-9]+$|jsx-\d)/.test(value);
+  }
+  const stableClasses = element => [...element.classList].filter(stableToken);
 
   function selectionFor(element) {
     const history = [];
@@ -27,16 +31,16 @@
       const matches = root.querySelectorAll(selector);
       return matches.length === 1 && matches[0] === element;
     };
-    if (!structural && element.id && unique(`#${CSS.escape(element.id)}`)) return `#${CSS.escape(element.id)}`;
-    const classes = [...element.classList].filter(name => !/^dmx-|^hdm-/.test(name)).slice(0, 3);
+    if (!structural && stableToken(element.id) && unique(`#${CSS.escape(element.id)}`)) return `#${CSS.escape(element.id)}`;
+    const classes = stableClasses(element).slice(0, 3);
     const named = CSS.escape(element.localName) + classes.map(name => `.${CSS.escape(name)}`).join("");
     if (unique(named) && (!structural || classes.length)) return named;
     let selector = "", anchored = false;
     for (let node = element; node; node = node.parentElement) {
-      let part = CSS.escape(node.localName) + (structural ? [...node.classList].filter(name => !/^dmx-|^hdm-/.test(name)).slice(0, 3).map(name => `.${CSS.escape(name)}`).join("") : "");
+      let part = CSS.escape(node.localName) + (structural ? stableClasses(node).slice(0, 3).map(name => `.${CSS.escape(name)}`).join("") : "");
       // Top-level children of a shadow root have siblings but no parent element.
       const container = node.parentElement || (node.parentNode?.nodeType === 11 ? node.parentNode : null);
-      if (node.id && (!structural || node !== element) && (!structural || !["html", "body"].includes(node.localName))) part = `#${CSS.escape(node.id)}`;
+      if (stableToken(node.id) && (!structural || node !== element) && (!structural || !["html", "body"].includes(node.localName))) part = `#${CSS.escape(node.id)}`;
       else if (container) {
         const siblings = [...container.children].filter(child => child.matches(part));
         if (siblings.length > 1) {
@@ -57,10 +61,10 @@
     for (let node = element; node; node = node.getRootNode().host) {
       path.unshift(selectorFor(node));
       let fallback = selectorFor(node, true);
-      if (node !== element && node.id && !anchoredSelector(fallback)) fallback = `#${CSS.escape(node.id)}`;
+      if (node !== element && stableToken(node.id) && !anchoredSelector(fallback)) fallback = `#${CSS.escape(node.id)}`;
       fallbackPath.unshift(fallback);
     }
-    const rule = { path, fallbackPath, label: element.localName + (element.id ? `#${element.id}` : "") };
+    const rule = { path, fallbackPath, label: element.localName + (stableToken(element.id) ? `#${element.id}` : "") };
     if (!HdmRules.normalizeExclusions([rule]).length) throw new Error("selector_unavailable");
     return rule;
   }
@@ -116,7 +120,7 @@
   function segmentFor(element) {
     const parts = [];
     for (let node = element, depth = 0; allowed(node) && depth <= MAX_ANCESTORS; node = node.parentElement, depth++) {
-      const classes = [...node.classList].filter(name => !/^dmx-|^hdm-/.test(name)).sort();
+      const classes = stableClasses(node).sort();
       parts.unshift(CSS.escape(node.localName) + classes.map(name => `.${CSS.escape(name)}`).join(""));
       if (classes.length) return parts.join(" > ");
     }

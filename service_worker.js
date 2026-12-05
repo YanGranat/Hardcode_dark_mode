@@ -73,7 +73,7 @@ function documentAddress(origins) {
   // Retire a stale themed controller before reinjection without dispatching a
   // page-visible event in ordinary unthemed documents.
   let address = "";
-  if (/^https?:$/.test(location.protocol)) address = location.href;
+  if (/^https?:$/.test(location.protocol)) address = `${location.protocol}//${location.hostname}`;
   else if (/^(about:|blob:|data:)$/.test(location.protocol)) {
     address = location.origin !== "null" ? location.origin : location.ancestorOrigins[0] || "";
   }
@@ -89,21 +89,22 @@ function isDepartedDocument(error) {
 }
 
 async function applyToOpenDocuments(sites, changedOrigins, isCurrent) {
-  const deadline = Date.now() + PAGE_APPLY_TIMEOUT_MS;
-  let expired = false;
+  const newBudget = () => ({ deadline: Date.now() + PAGE_APPLY_TIMEOUT_MS, expired: false });
+  let phase = newBudget();
   async function run(operation, origin) {
+    const budget = phase;
     const current = () => origin ? isCurrent(origin) : [...changedOrigins].some(isCurrent);
     if (!current()) throw new Error("apply_superseded");
-    if (expired || Date.now() >= deadline) throw new Error("apply_timeout");
+    if (budget.expired || Date.now() >= budget.deadline) throw new Error("apply_timeout");
     let timer;
     try {
       const result = await Promise.race([
         operation(),
         new Promise((_, reject) => {
           timer = setTimeout(() => {
-            expired = true;
+            budget.expired = true;
             reject(new Error("apply_timeout"));
-          }, Math.max(0, deadline - Date.now()));
+          }, Math.max(0, budget.deadline - Date.now()));
         })
       ]);
       if (!current()) throw new Error("apply_superseded");
@@ -163,14 +164,16 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent) {
   // A tab showing another site may embed a changed one, so it is still updated. But
   // if such a tab never answers, that must neither delay the reply nor ask the user
   // to reload a page that was applied correctly.
-  const waited = [];
+  const waited = [], background = [];
   for (const tab of tabs) {
     if (!Number.isInteger(tab.id) || (tab.url && !HdmSites.fromUrl(tab.url).supported)) continue;
     const top = HdmSites.fromUrl(tab.url || "");
     if (top.supported && changedOrigins.has(top.origin)) waited.push(applyToTab(tab, () => { incomplete = true; }));
-    else applyToTab(tab, () => {}).catch(() => {});
+    else background.push(tab);
   }
   await Promise.all(waited);
+  phase = newBudget();
+  for (const tab of background) applyToTab(tab, () => {}).catch(() => {});
   return incomplete ? "apply_incomplete" : null;
 }
 
@@ -362,9 +365,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const picker = ["hdm-exclusion-add", "hdm-inversion-save"].includes(message?.type) && sender.tab &&
     HdmSites.fromUrl(sender.url || "").origin === message.origin;
   if (!popup && !picker) return false;
-  const result = message?.type === "hdm-universal-get-sites"
-    ? getUniversalSites().then(sites => ({ sites }))
-    : enqueue(() => handleMessage(message));
+  const result = enqueue(() => handleMessage(message));
   result
     .then(async ({ application, ...result }) => {
       const reply = popup ? result : { ...result, sites: result.sites?.filter(site => site.origin === message.origin) };
