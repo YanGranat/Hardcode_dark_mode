@@ -32,4 +32,4 @@ You can remove a site and its rules from the library. To let you undo a removal,
 
 ## Contact
 
-For questions, use the [project's issue tracker](https://github.com/YanGranat/Hardcode_dark_mode/issues). Do not post settings exports or private page content in a public issue.
+For questions, use the [project's issue tracker](https://github.com/YanGranat/hardcode-dark-mode/issues). Do not post settings exports or private page content in a public issue.
