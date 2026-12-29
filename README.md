@@ -4,7 +4,7 @@ A Chrome extension for building a dark theme on each site: invert the whole page
 
 ![Choose what turns dark and preserve original colors inside selected blocks](docs/illustrations/hero.png)
 
-<img src="docs/screenshots/popup.png" alt="The popup with the current site, theme controls, and site library" width="320">
+<img src="docs/screenshots/popup.png" alt="The popup showing a saved newsletter rule and separate theme switches for two sites" width="320">
 
 More screenshots: [whole-page mode](docs/screenshots/whole-page.png) · [selected blocks](docs/screenshots/selected-blocks.png).
 
@@ -18,9 +18,9 @@ After source changes, reload the extension and refresh already open themed tabs.
 
 ## Use
 
-Open a site, open the popup, and click **Add site**. Sites outside the library stay unchanged.
+Open the extension on a website and click **Add site**. The theme applies only to sites in your library and any subdomains you choose to include.
 
-- **Whole page** inverts the page. **Adjust element** lets you keep a block’s colors or invert an image along with the page.
+- **Whole page** inverts the page. Click **Adjust element**, then select a block to keep its colors. For an image, choose **Keep colors** or **Invert with page**. Manage saved choices under **Page rules**.
 - **Selected blocks** leaves the page unchanged until you **Configure block**. Add exceptions inside the block to preserve their original rendered colors without reversing the inversion.
 
 ![Add a site, exclude the newsletter bar, and review the saved rule in the popup](docs/screenshots/demo.gif)
@@ -31,7 +31,7 @@ Click an element to preview it. **Larger** and **Smaller** adjust the selection.
 
 Each rule has its own pause switch. **Rule settings** lets you name it and **Show matches on page** highlights its current matches. A block's nested exceptions have the same controls.
 
-Use **Site settings** to adjust brightness and contrast, skip pages with their own dark theme, or include subdomains. Entries match one protocol and hostname across paths and ports. A separate entry for a subdomain takes priority.
+Use **Site settings** to adjust brightness and contrast, skip pages with their own dark theme, or include subdomains. Entries match one protocol and hostname across paths and ports. To give a subdomain its own settings, open it and click **Customize**. Its settings take priority, even when you turn its theme off.
 
 Toggle the current saved site with **Alt+Shift+D** (customize it at `chrome://extensions/shortcuts`) or use the popup. Switching modes retains both rule sets. You can restore the last removed site during the same browser session.
 
