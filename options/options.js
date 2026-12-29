@@ -25,8 +25,9 @@ function report(key, values, failed = false) {
 
 async function run(operation, success, failure) {
   exportButton.disabled = importButton.disabled = true;
+  if (success === "backupImported") report("importing", {});
   try { report(success, { count: await operation() }); }
-  catch (error) { report(error.message === "invalid_file" ? "backupInvalid" : failure, {}, true); }
+  catch (error) { report(error.message === "invalid_file" ? "backupInvalid" : error.message === "storage_full" ? "storageFull" : failure, {}, true); }
   finally { exportButton.disabled = importButton.disabled = false; }
 }
 

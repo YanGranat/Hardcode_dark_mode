@@ -9,7 +9,7 @@ const fixture = (parent) => `<!doctype html><html><head><title>Dark mode test</t
 <style>body{font:20px sans-serif;background:white;color:black;margin:24px}canvas,video{width:200px;height:100px}#long{height:1400px}</style></head><body>
 <h1>Dark mode test</h1><p>Readable text and ordinary controls</p><input value="Native input"><canvas id="canvas" width="200" height="100"></canvas>
 <img id="image" width="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='red'/%3E%3C/svg%3E">
-<div id="background" style="background-image:linear-gradient(red,red)"><img id="nested" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='red'/%3E%3C/svg%3E"></div>
+<div id="background" style="background-image:url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22red%22/%3E%3C/svg%3E)"><img id="nested" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='red'/%3E%3C/svg%3E"></div>
 <video id="video" muted autoplay></video><button id="fullscreen">Fullscreen</button><div id="shadow"></div>
 ${parent ? `<iframe id="child" src="http://localhost:${port}/child"></iframe><iframe id="blank" src="about:blank"></iframe>` : ""}
 <div id="long"></div><script>

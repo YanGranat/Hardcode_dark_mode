@@ -235,7 +235,7 @@ await harness.run(async () => {
     fixture.style.cssText = 'position:absolute;top:520px;left:20px;display:flex;gap:10px;flex-wrap:wrap;width:650px;background:white';
     const source = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='%23e04070'/%3E%3C/svg%3E";
     const image = id => `<img id="${id}" src="${source}" width="30" height="30">`;
-    const background = 'style="background-image:linear-gradient(white,white)"';
+    const background = 'style="background-image:url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)"';
     fixture.innerHTML = `<div id="reference-region"><div id="reference-background" ${background}>${image('reference-image')}<div id="background-fullscreen" style="background:white;width:60px;height:60px">Full screen${image('background-fullscreen-image')}</div></div><div id="light-fullscreen" style="background:white;width:60px;height:60px">Full screen${image('light-fullscreen-image')}</div></div>
       <div id="shadow-region"></div><div id="cross-region"><div id="cross-background" ${background}><div id="cross-host"></div></div></div>
       ${image('direct-image')}<canvas id="direct-canvas" width="30" height="30"></canvas><div id="direct-background" ${background}>${image('direct-nested-image')}</div>
@@ -268,7 +268,7 @@ await harness.run(async () => {
     samePixels(mediaInterior(await capture(selector)), mediaInterior(referenceMedia), `Composed media compensation must match the light-DOM reference: ${selector}`);
   }
   samePixels(await capture('#untouched-image'), untouchedMedia, 'Media outside selected regions must retain original pixels');
-  await page.evaluate(() => document.querySelector('#dynamic-background').style.backgroundImage = 'linear-gradient(white,white)');
+  await page.evaluate(() => document.querySelector('#dynamic-background').style.backgroundImage = 'url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#dynamic-image')).filter === 'none');
   samePixels(mediaInterior(await capture('#dynamic-image')), mediaInterior(referenceMedia), 'Changing inline backgrounds must not add double compensation');
   await page.evaluate(() => document.querySelector('#dynamic-background').style.removeProperty('background-image'));

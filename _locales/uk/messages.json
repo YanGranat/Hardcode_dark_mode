@@ -1,5 +1,14 @@
 {
-  "extensionName": { "message": "Hardcode Dark Mode" },
-  "extensionDescription": { "message": "Створіть власну темну тему: інвертуйте всю сторінку або виберіть окремі блоки." },
-  "extensionActionTitle": { "message": "Hardcode Dark Mode" }
+  "extensionName": {
+    "message": "Hardcode Dark Mode: Темна тема для вибраних блоків"
+  },
+  "extensionDescription": {
+    "message": "Затемнюйте лише те, що заважає, або всю сторінку. Вибирайте блоки й зберігайте початкові кольори там, де це важливо."
+  },
+  "extensionActionTitle": {
+    "message": "Hardcode Dark Mode"
+  },
+  "toggleSite": {
+    "message": "Перемкнути тему на поточному сайті з бібліотеки"
+  }
 }

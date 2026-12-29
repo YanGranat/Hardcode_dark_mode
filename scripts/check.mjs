@@ -181,7 +181,7 @@ for (const marker of ["::selection", "scrollbar"]) {
     fail(`styles/universal.css: the page filter must not restyle ${marker}`);
   }
 }
-if (!/html\.dmx-on\.dmx-site-universal:not\(\.dmx-mode-selected\)\s*\{[^}]*filter:\s*invert\(90%\)\s+hue-rotate\(180deg\)/.test(universalCss) ||
+if (!/html\.dmx-on\.dmx-site-universal:not\(\.dmx-mode-selected\)\s*\{[^}]*filter:\s*var\(--hdm-site-filter,\s*invert\(90%\)\s+hue-rotate\(180deg\)/.test(universalCss) ||
     !/canvas\s*\{\s*filter:\s*none\s*!important;/s.test(universalCss) ||
     !/^\s*(?:\/\*[^]*?\*\/\s*)*@media screen\s*\{/.test(universalCss)) {
   fail("styles/universal.css: expected screen-only page filter or canvas behavior is missing");

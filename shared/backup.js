@@ -8,8 +8,7 @@
       chrome.storage.local.get({ universalSites: [] }),
       chrome.storage.sync.get({ language, librarySort: PREFERENCES.librarySort[0] })
     ]);
-    const sites = HdmSites.normalizeLibrary(universalSites).map(({ origin, enabled, addedAt, mode, exclusions, inclusions, protections }) =>
-      ({ origin, enabled, addedAt, mode, exclusions, inclusions, protections }));
+    const sites = HdmSites.normalizeLibrary(universalSites).map(HdmSites.storedFields);
     return { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString(), settings, sites };
   }
 

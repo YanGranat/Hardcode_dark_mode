@@ -485,7 +485,8 @@ await harness.run(async () => {
     await options.locator("#status.error").waitFor();
     assert.equal(await stored(), undefined, "a foreign file must not change the library");
     await options.locator("#file").setInputFiles(file);
-    await options.waitForFunction(() => document.getElementById("status").textContent && !document.getElementById("status").classList.contains("error"));
+    await options.waitForFunction(() => document.getElementById("status").textContent === translate("backupImported", { count: 1 }) &&
+      !document.getElementById("import").disabled);
     assert.deepEqual(await stored(), before);
     await page.bringToFront();
     await page.waitForFunction(() => document.getElementById("block").getAttribute("data-hdm-inverted") === "root");

@@ -1,5 +1,5 @@
 (function exposeRulePainter(global) {
-  const media = 'img, video, iframe, [style*="background-image"]';
+  const media = 'img, video, iframe, [style*="url(" i]:where([style*="background" i])';
   const { parent, composedParent, resolveRule, resolveRules, inside } = HdmSelectors;
   const ruleKey = HdmRules.identity;
   const hasPseudo = selector => /:/.test(selector
@@ -10,12 +10,15 @@
     const attribute = invert ? "data-hdm-inverted" : "data-hdm-excluded";
     let rules = [], protections = [], active = false, preview = null, editorDraft = null, picker = null, frame = 0;
     let geometryFrame = 0, owners = new Map(), protectedTargets = [], suspendProtection = false, geometryNeeded = false, legacyCoversRoot = false, coveringRule = null;
+    let protectedRules = new Set();
     let stateTimer = 0, stateRules = [], stateResults = [];
     const stateEvents = ["input", "change", "focusin", "focusout", "pointerover", "pointerout"];
     let boundaries = new Set();
     const toggleScopes = new WeakSet(), toggleEvents = ["beforetoggle", "toggle"];
     const cutouts = invert ? HdmCutouts.create() : null;
     const marked = new Set(), styles = new Map();
+    const forced = new Set();
+    let tone = null, dependencies = null;
     const mediaMarked = new Set(), fullscreenMarked = new Set();
     let observedScopes = new Set();
     let usesClasses = true, usesIds = true, needsAllAttributes = false, observesAllAttributes = false, usesText = true, observesText = true;
@@ -29,9 +32,22 @@
       if (mutation.type === "childList") {
         const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
         if (!usesText && nodes.every(node => node.nodeType !== 1)) return false;
+        if (nodes.some(node => node.nodeType === 1 && !node.isConnected &&
+            node.hasAttribute?.("data-hdm-rule-style"))) return true;
         if (nodes.every(HdmSelectors.owned)) return false;
+        if (dependencies && !inBranch(mutation.target) &&
+            !nodes.some(node => node.nodeType === 1 && (node.matches(dependencies) || node.querySelector(dependencies)))) return false;
+      }
+      if (dependencies && (name === "id" || name === "class") && !inBranch(mutation.target)) {
+        const prefix = name === "id" ? "#" : ".";
+        const values = [mutation.oldValue, mutation.target.getAttribute(name)];
+        if (!values.some(value => value?.split(/\s+/).some(token => dependencies.includes(prefix + token)))) return false;
       }
       return !HdmSelectors.owned(mutation.target);
+    }
+    function inBranch(element) {
+      for (let node = element; node; node = composedParent(node)) if (marked.has(node) || forced.has(node)) return true;
+      return false;
     }
     function backgroundChanged(mutation) {
       if (!/background|\\/i.test((mutation.oldValue || "") + (mutation.target.getAttribute("style") || ""))) return false;
@@ -129,7 +145,7 @@
       }, 100);
     }
     function stateResult(rule) {
-      return rule.matchAll ? HdmSelectors.resolveGroupResult(rule)
+      return rule.matchAll ? HdmSelectors.resolveGroupResult(rule, protectedRules.has(rule))
         : { elements: resolveRules([rule]), overflow: false };
     }
     function stateChanged() {
@@ -151,9 +167,24 @@
       // Only the generated tag/class/ID/child/index subset is text-independent.
       usesText = paths.some(selector => /[:\[\\]/.test(selector.replace(/:nth-of-type\(\d+\)/g, "")));
       stateRules = active ? trackedRules.filter(rule => rule.enabled !== false && selectors(rule).some(hasPseudo)) : [];
+      protectedRules = new Set([...protections, ...effective.flatMap(rule => rule.protections || [])]);
       stateResults = stateRules.map(stateResult);
       trackState();
-      const targets = resolveRules(effective);
+      dependencies = paths.length && paths.every(path =>
+        /^[\w.# >-]+$/.test(path.replace(/:nth-of-type\(\d+\)/g, "")) && !/(?:^|[ >.#])\d/.test(path))
+        ? [...new Set(paths.flatMap(path => path.replace(/:nth-of-type\(\d+\)/g, "").match(/[.#]?[\w-]+/g)))].join(",") : null;
+      const applied = active && preview ? [...effective.filter(rule => ruleKey(rule) !== ruleKey(preview)), preview] : effective;
+      const targets = resolveRules(invert ? applied : applied.filter(rule => !rule.invertMedia));
+      const mediaOverrides = new Map();
+      if (!invert) {
+        const overrides = resolveRules(applied.filter(rule => rule.invertMedia));
+        for (const scope of overrides.length ? branchSources(new Set(overrides)) : []) {
+          if (scope.matches?.(media)) mediaOverrides.set(scope, "");
+          for (const element of scope.querySelectorAll(media)) mediaOverrides.set(element, "");
+        }
+        for (const node of overrides) mediaOverrides.set(node, "");
+      }
+      updateMarker(forced, mediaOverrides, "data-hdm-follow-page");
       protectedTargets = [];
       suspendProtection = false;
       const removedLegacy = new Set((editorDraft?.removeLegacyProtections || []).map(rule => JSON.stringify(rule)));
@@ -184,7 +215,6 @@
           if (editorDraft && ruleKey(rule) !== ruleKey(editorDraft.rule) && draftRoots.some(root => matched.some(element => element === root || inside(root, [element])))) coveringRule = HdmRules.displayLabel(rule);
         }
       }
-      if (active && preview && preview.enabled !== false) targets.push(...resolveRules([preview]));
       const protectedSet = new Set(protectedTargets);
       const candidates = new Set(targets);
       const roots = new Set(targets.filter(element => {
@@ -201,10 +231,10 @@
         if (element.getAttribute(attribute) !== value) element.setAttribute(attribute, value);
         marked.add(element);
       }
-      const sources = invert ? branchSources(roots) : new Set(roots.size ? [document, ...getShadowRoots()] : []);
+      const sources = invert ? branchSources(roots) : new Set(roots.size || forced.size ? [document, ...getShadowRoots()] : []);
       const scopes = invert ? new Set([...sources].map(source => source.getRootNode())) : sources;
       paintInclusions(roots, sources, protectedSet);
-      geometryNeeded = cutouts?.paint(owners, protectedTargets, suspendProtection, boundaries) === true;
+      geometryNeeded = cutouts?.paint(owners, protectedTargets, suspendProtection, boundaries, tone) === true;
       if (geometryFrame) { cancelAnimationFrame(geometryFrame); geometryFrame = 0; }
       trackGeometry();
       for (const [scope, style] of styles) if (!scopes.has(scope)) { style.remove(); styles.delete(scope); }
@@ -231,16 +261,17 @@
         const rootSelector = invert ? "html.dmx-on.dmx-site-universal.dmx-mode-selected" : "html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)";
         const prefix = scope === document ? rootSelector : `:host-context(${rootSelector})`;
         style.textContent = invert ? `@media screen {
-          ${prefix} [${attribute}="root"] { filter: invert(90%) hue-rotate(180deg) !important; }
+          ${prefix} [${attribute}="root"] { filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg)) !important; }
           ${prefix} [data-hdm-invert-media="root"] { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
           ${prefix} [data-hdm-invert-media="inside"],
           ${prefix} [data-hdm-invert-fullscreen="original"] { filter: none !important; }
-          ${prefix} [data-hdm-invert-fullscreen="invert"] { filter: invert(90%) hue-rotate(180deg) !important; }
+          ${prefix} [data-hdm-invert-fullscreen="invert"] { filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg)) !important; }
           ${prefix} [data-hdm-invert-fullscreen="invert"]::backdrop { filter: brightness(10%) !important; }
           ${prefix} [data-hdm-cutout="mask"] { filter: var(--hdm-cutout-filter) !important; }
           ${prefix} [data-hdm-cutout="blocked"] { filter: var(--hdm-cutout-filter) !important; }
         }` : `@media screen {
           ${prefix} [${attribute}="root"] { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
+          ${prefix} [data-hdm-follow-page]:is(${media}) { filter: none !important; }
           ${prefix} [${attribute}="root"] :is(${media}) { filter: none !important; }
           ${prefix} [${attribute}="root"]:is(:fullscreen, :modal, :popover-open),
           ${prefix} [${attribute}="root"] :is(:modal, :popover-open) { filter: none !important; }
@@ -254,7 +285,8 @@
       }
       picker?.refresh();
     }
-    function set(next, enabled, nextProtections = []) {
+    function set(next, enabled, nextProtections = [], site = null) {
+      tone = site;
       rules = invert ? HdmRules.normalizeInclusions(next) : HdmRules.normalizeExclusions(next);
       protections = HdmRules.normalizeExclusions(nextProtections);
       active = enabled;
@@ -318,5 +350,5 @@
     };
     return renderer;
   }
-  global.HdmRulePainter = { create };
+  global.HdmRulePainter = { create, media };
 })(globalThis);

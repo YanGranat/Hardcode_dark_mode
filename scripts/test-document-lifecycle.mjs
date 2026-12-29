@@ -102,7 +102,7 @@ await harness.run(async () => {
     for (const type of [Document, Element, ShadowRoot]) {
       const query = type.prototype.querySelectorAll;
       type.prototype.querySelectorAll = function(selector) {
-        if (selector === 'img, video, iframe, [style*="background-image"]') globalThis.__hdmMediaQueries.push(this === document ? "document" : this.id || this.host?.id || this.localName);
+        if (selector === 'img, video, iframe, [style*="url(" i]:where([style*="background" i])') globalThis.__hdmMediaQueries.push(this === document ? "document" : this.id || this.host?.id || this.localName);
         return query.call(this, selector);
       };
     }

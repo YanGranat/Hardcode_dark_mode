@@ -27,11 +27,12 @@
       .title { margin:0;flex:1;min-width:0;font-size:14px;font-weight:600; }
       .tools { display:flex;gap:4px; }
       .status { margin:4px 0 14px;color:#9fb0c7;font-size:12px;overflow-wrap:anywhere; }
-      .scope-controls { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:3px;
+      :is(.scope-controls, .effects) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:3px;
         margin:0 0 12px;border:1px solid #263148;border-radius:10px;background:#0f1622; }
-      .scope-controls button { min-height:30px;padding:4px 6px;border:0;border-radius:6px;background:transparent;font-weight:400;color:#9fb0c7; }
-      .scope-controls button[aria-pressed="true"] { background:#1b2333;color:#e9eff7; }
-      .scope-controls button:focus-visible { outline-offset:-2px; }
+      .effects { margin-bottom:8px; }
+      :is(.scope-controls, .effects) button { min-height:30px;padding:4px 6px;border:0;border-radius:6px;background:transparent;font-weight:400;color:#9fb0c7; }
+      :is(.scope-controls, .effects) button[aria-pressed="true"] { background:#1b2333;color:#e9eff7; }
+      :is(.scope-controls, .effects) button:focus-visible { outline-offset:-2px; }
       .match-count { margin:0 0 10px;color:#9fb0c7;font-size:12px; }
       .root-context { margin:0 0 10px;padding:8px 10px;background:#1b2333;border:1px solid #263148;border-radius:8px;color:#9fb0c7;overflow-wrap:anywhere; }
       .exceptions { margin:12px 0;border-top:1px solid #263148;padding-top:12px; }
@@ -138,6 +139,12 @@
     scopeControls.className = "scope-controls";
     scopeControls.setAttribute("role", "group");
     scopeControls.setAttribute("aria-label", text.scope);
+    const effects = scopeControls.cloneNode(false);
+    effects.className = "effects";
+    effects.setAttribute("aria-label", text.mediaEffect);
+    effects.hidden = true;
+    const preserve = button("preserve", () => actions.effect(false), effects);
+    const invertMedia = button("invertMedia", () => actions.effect(true), effects);
     const one = button("one", () => actions.chooseScope(false), scopeControls);
     const similar = button("similar", () => actions.chooseScope(true), scopeControls);
     one.disabled = similar.disabled = true;
@@ -200,6 +207,7 @@
       header,
       status,
       rootContext,
+      effects,
       scopeControls,
       matchCount,
       exceptionsSection,
@@ -217,6 +225,7 @@
       panel.focus({ preventScroll: true });
     }
     return {
+      effects, preserve, invertMedia,
       text,
       host,
       shadow,

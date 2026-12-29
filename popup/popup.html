@@ -26,7 +26,13 @@
       </header>
 
       <section class="card universal-card">
-        <div class="card-title" data-i18n="currentSiteHeading">Current site</div>
+        <div class="card-title">
+          <span data-i18n="currentSiteHeading">Current site</span>
+          <button id="options-toggle" type="button" hidden aria-expanded="false" aria-controls="site-options">
+            <span data-i18n="siteOptions">Site settings</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
         <div class="current-site-row">
           <div class="site-copy">
             <div id="current-site-name" class="label">...</div>
@@ -42,13 +48,22 @@
         </div>
 
         <div id="exclusions" hidden>
+          <div id="site-options" hidden>
+            <div class="preferences">
+              <label><span data-i18n="brightness">Brightness</span><input type="range" id="brightness" min="50" max="150" value="100"><output for="brightness">100%</output></label>
+              <label><span data-i18n="contrast">Contrast</span><input type="range" id="contrast" min="50" max="150" value="100"><output for="contrast">100%</output></label>
+              <button type="button" id="reset-tone" data-i18n="resetTone">Reset colors</button>
+              <label><span data-i18n="skipDark">Skip sites with a dark theme</span><span class="switch compact"><input type="checkbox" id="skipDark"><span class="slider"></span></span></label>
+              <label><span id="subdomain-label"></span><span class="switch compact"><input type="checkbox" id="subdomains"><span class="slider"></span></span></label>
+            </div>
+          </div>
           <div class="theme-mode" role="group" aria-label="What to invert" data-i18n-aria-label="themeMode">
             <button type="button" data-mode="page" aria-pressed="true" data-i18n="modePage">Whole page</button>
             <button type="button" data-mode="selected" aria-pressed="false" data-i18n="modeSelected">Selected blocks</button>
           </div>
-          <button id="pick-element" class="site-action" type="button">Exclude element</button>
+          <button id="pick-element" class="site-action" type="button">Adjust element</button>
           <details id="exclusion-details">
-            <summary><span data-i18n="exclusions">Excluded elements</span> <span id="exclusion-count">0</span></summary>
+            <summary><span data-i18n="exclusions">Page rules</span> <span id="exclusion-count">0</span></summary>
             <div id="exclusion-list"></div>
           </details>
           <details id="protection-details" hidden>
@@ -85,6 +100,7 @@
           </div>
           </div>
         </div>
+        <button type="button" id="restore-site" hidden></button>
         <div id="library-empty" class="library-empty" data-i18n="libraryEmpty">No sites added yet.</div>
         <div id="library-list" class="site-list"></div>
       </section>

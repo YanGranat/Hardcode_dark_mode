@@ -176,7 +176,15 @@ test("group resolution is fail-closed for malformed rules, forbidden roots and t
   assert.equal(groups.resolve({ path: ["div.surface"], matchAll: true }).length, 0);
   assert.equal(groups.resolveResult({ path: ["div.surface"], matchAll: true }).overflow, true,
     "a protection rule must distinguish 501 matches from an absent area");
-  assert.throws(() => groups.ruleFor(nodes[0]), /group_unavailable/);
+  assert.throws(() => groups.ruleFor(nodes[0], true), /group_unavailable/);
+  const ordinary = groups.ruleFor(nodes[0]);
+  assert.equal(groups.resolveResult(ordinary, false).elements.length, 501);
+  const longFeed = Array.from({ length: 5001 }, () => new Element("div", ["surface"]));
+  document.selectors.set("div.surface", longFeed);
+  const result = groups.resolveResult(ordinary, false);
+  assert.equal(result.elements.length, 5000);
+  assert.equal(result.elements[4999], longFeed[4999]);
+  assert.equal(result.overflow, true);
   const hosts = [new Element("x-panel", ["panel"]), new Element("x-panel", ["panel"])];
   for (const host of hosts) host.shadowRoot = scope(host);
   document.selectors.set("x-panel.panel", hosts);

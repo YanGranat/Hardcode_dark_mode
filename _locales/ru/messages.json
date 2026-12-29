@@ -1,11 +1,14 @@
 {
   "extensionName": {
-    "message": "Hardcode Dark Mode"
+    "message": "Hardcode Dark Mode: Тёмная тема для выбранных блоков"
   },
   "extensionDescription": {
-    "message": "Настройте свою тёмную тему: инвертируйте всю страницу или только выбранные блоки."
+    "message": "Затемняйте только то, что мешает, или всю страницу. Выбирайте блоки и сохраняйте исходные цвета там, где это важно."
   },
   "extensionActionTitle": {
     "message": "Hardcode Dark Mode"
+  },
+  "toggleSite": {
+    "message": "Переключить тему на текущем сайте из библиотеки"
   }
 }

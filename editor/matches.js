@@ -1,5 +1,5 @@
 (function exposeMatches(global) {
-  function open(rule, { language, parentRule, scopes, onClose }) {
+  function open(rule, { language, parentRule, protection, scopes, onClose }) {
     const text = HdmEditorText.matches(language);
     const host = document.createElement("div");
     host.lang = HdmLanguages.normalize(language);
@@ -48,7 +48,7 @@
       if (records.some(record => !HdmSelectors.owned(record.target))) schedule();
     });
     function resolve(value) {
-      return value.matchAll ? HdmSelectors.resolveGroupResult(value)
+      return value.matchAll ? HdmSelectors.resolveGroupResult(value, value === rule && Boolean(protection || parentRule))
         : { elements: HdmSelectors.resolveRules([value]), overflow: false };
     }
     function observeScopes() {
@@ -91,7 +91,7 @@
         dirty = false;
         const result = resolve(rule), parents = parentRule ? resolve(parentRule) : null;
         overflow = result.overflow || parents?.overflow;
-        matches = overflow ? [] : result.elements.filter(element => !HdmSelectors.owned(element) && (!parents ||
+        matches = result.elements.filter(element => !HdmSelectors.owned(element) && (!parents ||
           (!parents.elements.includes(element) && HdmSelectors.inside(element, parents.elements))));
         observeScopes();
       }
@@ -100,8 +100,8 @@
         return element.isConnected && element.getClientRects().length && box.width > 0 && box.height > 0;
       });
       index = Math.min(index, Math.max(0, rendered.length - 1));
-      const message = overflow ? text.overflow : !matches.length ? text.empty
-        : `${text.count}: ${matches.length} · ${text.rendered}: ${rendered.length}/${matches.length}` +
+      const message = overflow && !matches.length ? text.overflow : !matches.length ? text.empty
+        : `${text.count}: ${matches.length}${overflow ? "+" : ""} · ${text.rendered}: ${rendered.length}/${matches.length}` +
           (rendered.length ? ` · ${index + 1}/${rendered.length}` : "");
       if (status.textContent !== message) status.textContent = message;
       previous.disabled = next.disabled = rendered.length < 2;

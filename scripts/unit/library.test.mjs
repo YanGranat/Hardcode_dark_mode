@@ -13,6 +13,30 @@ const mode = (key, value) => ({ type: "hdm-universal-set-mode", origin: key, mod
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const main = state => state.scripts.find(script => !script.id.endsWith("#shadow"));
 
+test("a backup restores site options, image rules and a paused child without broadening old entries", async () => {
+  const context = load(vm.createContext({ URL, setTimeout, clearTimeout }),
+    "shared/rules.js", "shared/site-utils.js", "shared/languages.js", "shared/requests.js", "shared/backup.js");
+  const h = worker(1000);
+  const first = { origin, skipDark: true, subdomains: true, brightness: 90, contrast: 120,
+    exclusions: [{ path: ["#logo"], invertMedia: true }] };
+  const second = { origin: "https://docs.parent.test", enabled: false };
+  const source = { storage: {
+    local: { get: async () => ({ universalSites: [first, second, { origin: other }] }) },
+    sync: { get: async settings => settings, set: async () => {} }
+  }, runtime: { sendMessage: h.send } };
+  const file = await context.HdmBackup.snapshot(source, "en");
+  const text = JSON.stringify(file);
+  assert.equal(await context.HdmBackup.load(source, { size: text.length, text: async () => text }), 3);
+  assert.deepEqual(h.state.sites, clone(file.sites));
+  assert.equal(h.state.sites[0].exclusions[0].invertMedia, true);
+  assert.equal(h.state.sites[0].brightness, 90);
+  assert.equal(h.state.sites[0].contrast, 120);
+  assert.equal(h.state.sites[0].skipDark, true);
+  assert.equal(h.state.sites[0].subdomains, true);
+  assert.equal(h.state.sites[1].enabled, false);
+  assert.equal(h.state.sites[2].subdomains, undefined);
+});
+
 test("rule labels distinguish structural targets without changing saved names or identity", () => {
   const context = load(vm.createContext({}), "shared/rules.js");
   const { displayLabel, identity } = context.HdmRules;

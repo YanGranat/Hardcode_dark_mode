@@ -37,12 +37,73 @@ const modeButtons = [...document.querySelectorAll("[data-mode]")];
 let currentLanguage = "en", pickerPending = false, toastTimer = null, toastNotice = null;
 const model = HdmPopupState.create(chrome, next => {
   state = next;
+  refreshRuleStatus();
   applyLanguage(state.settings.language);
   renderCurrentSite();
   renderLibrary();
 }, (key, detail) => showToast(key, {}, detail?.removed
   ? { key: "undo", run: () => model.restore(detail.removed) } : null));
 let state = model.snapshot();
+const restoreSite = document.getElementById("restore-site");
+let removedSite = null, ruleStatus = null, statusRequest = 0;
+const toneInputs = [...document.querySelectorAll(".preferences input[type=range]")];
+const resetTone = document.getElementById("reset-tone");
+
+function drawTone(input) {
+  input.style.setProperty("--fill", (input.valueAsNumber - 50) + "%");
+  const display = input.nextElementSibling;
+  display.value = input.value + "%";
+  input.setAttribute("aria-valuetext", display.value);
+  resetTone.disabled = toneInputs.every(control => control.valueAsNumber === 100);
+}
+
+for (const input of toneInputs) input.addEventListener("input", () => drawTone(input));
+for (const input of document.querySelectorAll(".preferences input")) {
+  input.addEventListener("change", () => model.setOptions({
+    [input.id]: input.type === "range" ? input.valueAsNumber : input.checked
+  }));
+}
+resetTone.addEventListener("click", () => model.setOptions({ brightness: 100, contrast: 100 }));
+restoreSite.addEventListener("click", () => removedSite && model.restore(removedSite));
+
+const optionsToggle = document.getElementById("options-toggle");
+const optionsPanel = document.getElementById("site-options");
+optionsToggle.addEventListener("click", () => {
+  optionsPanel.hidden = !optionsPanel.hidden;
+  optionsToggle.setAttribute("aria-expanded", String(!optionsPanel.hidden));
+});
+
+function renderOptions(site) {
+  optionsToggle.hidden = !site;
+  if (!site) return;
+  for (const control of toneInputs) {
+    if (!control.matches(":active")) control.value = site[control.id] || 100;
+    drawTone(control);
+  }
+  document.getElementById("skipDark").checked = Boolean(site.skipDark);
+  const subdomains = document.getElementById("subdomains");
+  subdomains.closest("label").hidden = !HdmSites.canIncludeSubdomains(site.hostname);
+  subdomains.checked = Boolean(site.subdomains);
+  document.getElementById("subdomain-label").textContent = translate("subdomains", { site: site.hostname });
+}
+
+async function refreshRuleStatus() {
+  const request = ++statusRequest;
+  const site = model.site(state.currentSite.origin);
+  ruleStatus = null;
+  if (!site?.enabled || !state.currentAccess || model.isPending(site.origin) ||
+      !(site.skipDark || site.inclusions.length || site.exclusions.length || site.protections.length)) return;
+  try {
+    const response = await chrome.tabs.sendMessage(state.tab.id,
+      { type: "hdm-rule-status", origin: site.origin }, { frameId: 0 });
+    if (request !== statusRequest || !response?.ok || !Array.isArray(response.missing)) return;
+    ruleStatus = { native: response.native, missing: new Set(response.missing) };
+    renderCurrentSite();
+  } catch {}
+}
+for (const details of exclusionsEl.querySelectorAll("details")) details.addEventListener("toggle", () => {
+  if (details.open) refreshRuleStatus();
+});
 
 function translate(key, values) { return HdmPopupText.translate(currentLanguage, key, values); }
 
@@ -76,6 +137,7 @@ function hideToast() {
   toastEl.classList.remove("show", "has-action");
   toastActionEl.hidden = true;
   toastActionEl.onclick = null;
+  renderRestore();
 }
 
 function renderToast() {
@@ -87,6 +149,7 @@ function renderToast() {
 function showToast(key, values = {}, action = null) {
   toastNotice = { key, values, action };
   renderToast();
+  renderRestore();
   toastActionEl.hidden = !action;
   toastActionEl.onclick = action ? () => { hideToast(); action.run(); } : null;
   toastEl.classList.toggle("has-action", Boolean(action));
@@ -97,7 +160,7 @@ function showToast(key, values = {}, action = null) {
 }
 
 function canPickElement() {
-  return !pickerPending && model.canPick();
+  return !ruleStatus?.native && !pickerPending && model.canPick();
 }
 
 function renderCurrentSite() {
@@ -105,10 +168,13 @@ function renderCurrentSite() {
   renderExclusions();
   currentSiteActionEl.classList.remove("danger");
   const entry = state.currentSite.supported ? model.site(state.currentSite.origin) : null;
-  currentSiteSwitchEl.hidden = !entry;
-  currentSiteEnabledEl.disabled = !entry;
-  currentSiteEnabledEl.checked = entry?.enabled === true;
-  currentSiteEnabledEl.setAttribute("aria-label", entry
+  renderOptions(entry);
+  const owner = entry || HdmSites.findSite(state.sites, state.currentSite);
+  currentSiteStatusEl.classList.toggle("inherited", Boolean(owner && !entry));
+  currentSiteSwitchEl.hidden = !owner;
+  currentSiteEnabledEl.disabled = !owner;
+  currentSiteEnabledEl.checked = owner?.enabled === true;
+  currentSiteEnabledEl.setAttribute("aria-label", owner
     ? translate("enableSite", { site: state.currentSite.label }) : translate("currentSiteTheme"));
 
   if (!state.currentSite.supported) {
@@ -120,8 +186,14 @@ function renderCurrentSite() {
     return;
   }
 
-  currentSiteNameEl.textContent = state.currentSite.label;
-  currentSiteNameEl.title = state.currentSite.label;
+  currentSiteNameEl.textContent = state.currentSite.hostname;
+  currentSiteNameEl.title = state.currentSite.hostname;
+  if (owner && !entry) {
+    currentSiteStatusEl.textContent = translate("inherited", { site: owner.hostname });
+    currentSiteActionEl.textContent = translate("customize");
+    currentSiteActionEl.disabled = false;
+    return;
+  }
   if (!entry) {
     currentSiteStatusEl.textContent = translate("notInLibrary");
     currentSiteActionEl.textContent = translate("addSite");
@@ -130,7 +202,7 @@ function renderCurrentSite() {
     return;
   }
 
-  currentSiteStatusEl.textContent = translate(entry.enabled ? state.currentAccess === false ? "accessWithheld" : "enabledInLibrary" : "pausedInLibrary");
+  currentSiteStatusEl.textContent = translate(ruleStatus?.native ? "nativeDark" : entry.enabled ? state.currentAccess === false ? "accessWithheld" : "enabledInLibrary" : "pausedInLibrary");
   currentSiteActionEl.textContent = translate("removeSite");
   currentSiteActionEl.classList.add("danger");
   currentSiteActionEl.disabled = false;
@@ -194,6 +266,10 @@ function renderRuleList(list, rules, kind, parent = null) {
     const label = row.querySelector(".rule-title");
     label.textContent = name + (rule.matchAll ? ` (${translate("similarRule")})` : "") +
       (kind === "inversion" ? ` · ${translate("exceptionCount", { count: rule.protections?.length || 0 })}` : "");
+    if (kind === "exclusion" && rule.invertMedia) label.textContent += " · " + translate("followPage");
+    const status = row.querySelector(".rule-status");
+    status.hidden = !ruleStatus?.missing.has(HdmRules.statusKey(kind, rule, parent));
+    status.textContent = status.hidden ? "" : translate("notFound");
     label.title = rule.path.join(" → ");
     if (kind === "inversion") {
       label.disabled = !canPickElement();
@@ -292,9 +368,10 @@ function createRuleRow(kind) {
   settings.addEventListener("click", () => {
     row.open = !row.open; options.hidden = !row.open;
     settings.setAttribute("aria-expanded", String(Boolean(row.open)));
-    renderExclusions(); fitLibrary();
+    renderExclusions();
   });
-  row.append(heading, settings, options); return row;
+  const status = document.createElement("div"); status.className = "rule-status";
+  row.append(heading, status, settings, options); return row;
 }
 
 function createRemoveIcon() {
@@ -344,7 +421,13 @@ function createLibraryRow(site) {
   return row;
 }
 
+function renderRestore() {
+  restoreSite.hidden = !removedSite || Boolean(model.site(removedSite.origin)) || Boolean(toastNotice?.action);
+  if (removedSite) restoreSite.textContent = translate("restoreSite", { site: removedSite.hostname });
+}
+
 function renderLibrary() {
+  renderRestore();
   const order = state.sort;
   librarySortEl.value = order;
   for (const option of librarySortOptions) option.setAttribute("aria-checked", String(option.dataset.sort === order));
@@ -372,15 +455,6 @@ function renderLibrary() {
     }
   });
   restoreFocus();
-  fitLibrary();
-}
-
-function fitLibrary() {
-  const listHeight = libraryListEl.getBoundingClientRect().height;
-  const chromeHeight = document.body.getBoundingClientRect().height - listHeight;
-  const capacity = Math.max(1, Math.min(6, Math.floor((600 - chromeHeight) / 48)));
-  if (libraryListEl.style.getPropertyValue("--library-rows") !== String(capacity)) libraryListEl.style.setProperty("--library-rows", String(capacity));
-  libraryListEl.classList.toggle("overflowing", libraryListEl.children.length > capacity);
 }
 
 modeButtons.forEach(button => button.addEventListener("click", () => model.setMode(button.dataset.mode)));
@@ -458,14 +532,19 @@ const sortMenu = createMenu(librarySortEl, librarySortMenuEl,
 librarySortOptions.forEach(option => option.addEventListener("click", async () => {
   sortMenu.close(true);
   const saved = model.setSort(option.dataset.sort);
-  libraryListEl.scrollTop = 0;
   await saved;
 }));
 
 const backupMenu = createMenu(libraryBackupEl, libraryBackupMenuEl);
 async function runBackup(operation, success, failure) {
+  libraryBackupEl.disabled = true;
+  if (success === "backupImported") {
+    showToast("importing");
+    clearTimeout(toastTimer);
+  }
   try { showToast(success, { count: await operation() }); }
-  catch (error) { showToast(error.message === "invalid_file" ? "backupInvalid" : failure); }
+  catch (error) { showToast(error.message === "invalid_file" ? "backupInvalid" : error.message === "storage_full" ? "storageFull" : failure); }
+  finally { libraryBackupEl.disabled = false; }
 }
 libraryBackupMenuEl.addEventListener("click", event => {
   const action = event.target.closest("[data-backup]")?.dataset.backup;
@@ -499,7 +578,16 @@ async function startPicker(rule = null) {
 }
 pickElement.addEventListener("click", () => startPicker());
 
-new ResizeObserver(fitLibrary).observe(document.body);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && changes.removedSite) {
+    removedSite = HdmSites.normalizeStoredSite(changes.removedSite.newValue);
+    renderRestore();
+  }
+});
+chrome.storage.session.get("removedSite").then(stored => {
+  removedSite = HdmSites.normalizeStoredSite(stored.removedSite);
+  renderLibrary();
+}).catch(() => {});
 
 applyLanguage(state.settings.language);
 currentSiteStatusEl.textContent = translate("loading");

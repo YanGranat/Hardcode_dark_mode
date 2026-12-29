@@ -57,6 +57,21 @@ await harness.run(async () => {
       return [...ctx.getImageData(0, 0, 1, 1).data];
     }, image.toString("base64"));
   };
+  await pick("en");
+  await clickTarget("#logo");
+  await panel.locator('[data-action="invertMedia"]').click();
+  assert.equal(await page.locator("#logo").evaluate(node => getComputedStyle(node).filter), "none");
+  await panel.locator('[data-action="save"]').click(); await panel.waitFor({ state: "detached" });
+  await page.reload();
+  await page.waitForSelector("#logo[data-hdm-follow-page]");
+  await pick("en");
+  await clickTarget("#logo");
+  await panel.locator('[data-action="preserve"]').click();
+  await panel.locator('[data-action="save"]').click(); await panel.waitFor({ state: "detached" });
+  await page.waitForSelector("#logo[data-hdm-excluded]");
+  assert.match(await page.locator("#logo").evaluate(node => getComputedStyle(node).filter), /invert/);
+  assert.equal((await send({ type: "hdm-exclusion-remove", origin: "http://127.0.0.1", path: ["#logo"] })).ok, true);
+  await page.waitForSelector("#logo[data-hdm-excluded]", { state: "detached" });
   const before = await pixel(); assert(before[0] > 180, `Expected inverted bright banner: ${before}`);
   for (const language of ["ru", "en"]) {
     for (const width of [1000, 375, 320]) {
@@ -367,21 +382,21 @@ await harness.run(async () => {
       list.scrollTop = list.scrollHeight;
       return { name: chrome.i18n.getMessage('extensionName'), title: document.title, brand: document.querySelector('.title').textContent,
         count: document.getElementById('library-count').textContent, height: body.offsetHeight, content: body.scrollHeight, repeat: style.backgroundRepeat,
-        libraryScroll: list.scrollTop, scrollbar: getComputedStyle(list, '::-webkit-scrollbar').width,
-        scrollbarButton: getComputedStyle(list, '::-webkit-scrollbar-button').display,
+        libraryScroll: list.scrollTop, scrollbar: getComputedStyle(document.documentElement, '::-webkit-scrollbar').width,
+        scrollbarButton: getComputedStyle(document.documentElement, '::-webkit-scrollbar-button').display,
         width: innerWidth, maxWidth: document.documentElement.scrollWidth, viewport: innerHeight, scroll: scrollY };
     })()`, returnByValue: true, awaitPromise: true });
     const geometry = measured.result.result.value;
-    assert.equal(geometry.name, "Hardcode Dark Mode");
-    assert.equal(geometry.title, geometry.name);
-    assert.equal(geometry.brand, geometry.name);
+    assert.match(geometry.name, /^Hardcode Dark Mode: .+/);
+    assert.equal(geometry.title, "Hardcode Dark Mode");
+    assert.equal(geometry.brand, geometry.title);
     assert.equal(geometry.count, "13");
     assert.equal(geometry.scrollbar, "6px");
     assert.equal(geometry.scrollbarButton, "none");
-    assert(geometry.libraryScroll > 0);
-    assert(geometry.height < 600 && geometry.height >= geometry.content);
+    assert.equal(geometry.libraryScroll, 0);
+    assert(geometry.viewport <= 600 && geometry.height > geometry.viewport);
     assert(geometry.repeat.split(",").every(value => value.trim() === "no-repeat"));
-    assert(geometry.scroll < 1 && geometry.maxWidth <= geometry.width, JSON.stringify(geometry));
+    assert(geometry.scroll > 0 && geometry.maxWidth <= geometry.width, JSON.stringify(geometry));
     const layouts = await command("Runtime.evaluate", { expression: `(async () => {
       const saved = (await chrome.storage.local.get('universalSites')).universalSites;
       const results = [];
@@ -389,13 +404,21 @@ await harness.run(async () => {
         await chrome.storage.local.set({ universalSites: sites });
         const until = Date.now() + 3000;
         while (document.querySelectorAll('#library-list .site-entry').length !== sites.length && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 30));
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // Toolbar resizing is asynchronous: wait for the final viewport and scrollbar.
+        let previous = "", stable = 0;
+        while (stable < 3 && Date.now() < until) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const height = Math.min(document.body.offsetHeight, 600);
+          const current = [height, innerHeight, document.documentElement.clientWidth].join(":");
+          stable = current === previous && Math.abs(height - innerHeight) <= 1 ? stable + 1 : 0;
+          previous = current;
+        }
       }
       for (const count of [0, 1, 3, 5, 6, 7, 13, 6, 5]) {
         const sites = saved.slice(0, count).map((site, index) => index === count - 1
           ? { ...site, origin: 'https://a-very-long-library-hostname-for-layout-checks.example.test', enabled: false } : site);
         await setSites(sites);
-        const list = document.getElementById('library-list'); list.scrollTop = 0;
+        const list = document.getElementById('library-list'); window.scrollTo(0, 0);
         const bounds = list.getBoundingClientRect();
         const rows = [...list.children];
         document.getElementById('library-sort').click();
@@ -406,7 +429,7 @@ await harness.run(async () => {
         const switchBounds = document.getElementById('current-site-switch').getBoundingClientRect();
         const copyBounds = document.querySelector('.current-site-row .site-copy').getBoundingClientRect();
         const actionBounds = document.getElementById('current-site-action').getBoundingClientRect();
-        results.push({ count, capacity: Number(list.style.getPropertyValue('--library-rows')) || 6, menuFits, height: list.clientHeight, scrollHeight: list.scrollHeight,
+        results.push({ count, menuFits, height: list.clientHeight, scrollHeight: list.scrollHeight,
           currentToggle: { listed: Boolean(currentEntry), visible: switchBounds.width > 0, checked: toggle.checked, enabled: !toggle.disabled,
             expectedChecked: currentEntry?.enabled === true, width: switchBounds.width, height: switchBounds.height,
             textGap: switchBounds.left - copyBounds.right, actionGap: actionBounds.left - switchBounds.right,
@@ -431,9 +454,9 @@ await harness.run(async () => {
     })()`, returnByValue: true, awaitPromise: true });
     for (const layout of layouts.result.result.value) {
       console.log('Library layout', JSON.stringify(layout));
-      assert(layout.capacity >= 5 && layout.capacity <= 6, 'The editor must leave room for at least five complete library rows');
-      assert.equal(layout.height, Math.min(layout.count, layout.capacity) * 48);
-      assert(layout.popupHeight <= 600 && layout.popupHeight <= layout.viewportHeight + 1);
+      assert.equal(layout.height, layout.count * 48);
+      assert(layout.viewportHeight <= 600);
+      if (layout.count <= 5) assert(layout.popupHeight <= layout.viewportHeight + 1, JSON.stringify(layout));
       assert(layout.sortGap >= 7.5);
       assert(layout.menuFits, 'Expanded sort menu must fit even in a short empty popup');
       assert(layout.width <= geometry.width + .5 && layout.contentWidth <= layout.width, JSON.stringify(layout));
@@ -452,19 +475,11 @@ await harness.run(async () => {
       for (const row of layout.rows) {
         assert.equal(row.height, 48);
         assert(row.textGap >= 9.5);
-        if (layout.count > layout.capacity) assert(row.gutter >= 7.5);
-        else {
-          assert(Math.abs(row.right - layout.listRight) < .02);
-          assert(Math.abs(row.right - layout.sortRight) < .02);
-          assert(Math.abs(row.right - layout.actionRight) < .02);
-        }
+        assert(Math.abs(row.right - layout.listRight) < .02, JSON.stringify({ right: row.right, list: layout.listRight, width: layout.width }));
+        assert(Math.abs(row.right - layout.sortRight) < .02);
+        assert(Math.abs(row.right - layout.actionRight) < .02);
       }
-      if (layout.count <= layout.capacity) assert.equal(layout.scrollHeight, layout.height, 'Small libraries must fit without scrolling');
-      else {
-        assert(layout.scrollHeight > layout.height);
-        assert(Math.abs(layout.rows[layout.capacity - 1].bottom - layout.height) < .01);
-        assert(Math.abs(layout.rows[layout.capacity].top - layout.height) < .01);
-      }
+      assert.equal(layout.scrollHeight, layout.height, "The document is the only scrolling surface");
     }
     deadline();
     const languageLayouts = await command('Runtime.evaluate', { expression: `(async () => {
@@ -619,7 +634,7 @@ await harness.run(async () => {
       })()`, awaitPromise: true });
       const modeLayout = await command('Runtime.evaluate', { expression: `(() => {
         const group = document.querySelector('.theme-mode'), picker = document.getElementById('pick-element');
-        return { height: document.body.offsetHeight, width: innerWidth,
+        return { height: innerHeight, width: innerWidth,
           groupRight: group.getBoundingClientRect().right, pickerRight: picker.getBoundingClientRect().right,
           buttons: [...group.children].map(button => {
             const b = button.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(button);

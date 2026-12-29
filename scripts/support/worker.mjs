@@ -8,6 +8,7 @@ export function worker(applyTimeout = 30, now = () => Date.now(), session = {}) 
   const events = new Map();
   const event = name => ({ addListener(listener) { events.set(name, listener); } });
   const api = {
+    commands: { onCommand: event("command") },
     runtime: {
       id: "test", getURL: part => `chrome-extension://test/${part}`,
       onMessage: { addListener(fn) { listener = fn; } }, onInstalled: event("installed"), onStartup: event("startup")
@@ -21,7 +22,7 @@ export function worker(applyTimeout = 30, now = () => Date.now(), session = {}) 
       }
     }, session: {
       get: async () => ({ documentsRestored: state.documentsRestored }),
-      set: async value => { state.documentsRestored = value.documentsRestored; }
+      set: async value => { Object.assign(state, clone(value)); }
     } },
     tabs: { query: async () => [{ id: 1, url: "https://parent.test" }], sendMessage: async () => ({}) },
     scripting: {
@@ -56,5 +57,5 @@ export function worker(applyTimeout = 30, now = () => Date.now(), session = {}) 
   const sender = { id: "test", url: "chrome-extension://test/popup/popup.html" };
   const send = message => new Promise(resolve => listener(message, sender, resolve));
   return { state, send, listener, api, ready: vm.runInContext("sessionRestoration", context),
-    fire: name => events.get(name)?.() };
+    fire: (name, ...args) => events.get(name)?.(...args) };
 }

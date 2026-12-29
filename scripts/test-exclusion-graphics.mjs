@@ -10,13 +10,13 @@ const svg = id => `<svg xmlns="http://www.w3.org/2000/svg" id="${id}" width="320
 const fixture = `<!doctype html><html><head><style>
 body{margin:0;background:white;color:black;font:18px system-ui;min-height:1400px}
 main{display:grid;grid-template-columns:320px 320px;gap:20px;padding:20px}
-svg,canvas{display:block}#covered{background-image:linear-gradient(white,white)}
+svg,canvas{display:block}#covered{background-image:url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)}
 </style></head><body><main>${svg("slide")}${svg("other")}
 <svg id="outer" width="320" height="180"><rect width="320" height="180" fill="white"/>
   <svg id="inner" x="20" y="20" width="120" height="100"><g><rect id="inner-background" width="120" height="100" fill="#061e47"/></g></svg>
   <foreignObject x="150" y="20" width="150" height="100"><div xmlns="http://www.w3.org/1999/xhtml"><button id="html-in-svg">HTML control</button></div></foreignObject>
 </svg><canvas id="canvas" width="320" height="180"></canvas>
-<div id="shadow"></div><div id="covered" style="background-image:linear-gradient(white,white)">${svg("covered-svg")}</div>
+<div id="shadow"></div><div id="covered" style="background-image:url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)">${svg("covered-svg")}</div>
 </main><script>
 window.clicked=0;document.querySelector('#slide').onclick=()=>window.clicked++;
 const context=document.querySelector('#canvas').getContext('2d');

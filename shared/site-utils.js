@@ -33,6 +33,35 @@
     }
   }
 
+  function canIncludeSubdomains(hostname) {
+    return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(hostname) && !/\.\d+$/.test(hostname);
+  }
+
+  function options(value, hostname) {
+    const result = {};
+    for (const key of ["brightness", "contrast"]) {
+      const amount = value[key];
+      if (Number.isInteger(amount) && amount >= 50 && amount <= 150 && amount !== 100) result[key] = amount;
+    }
+    if (value.skipDark === true) result.skipDark = true;
+    if (value.subdomains === true && canIncludeSubdomains(hostname)) result.subdomains = true;
+    return result;
+  }
+
+  function storedFields({ origin, enabled, addedAt, mode, exclusions, inclusions, protections, ...rest }) {
+    return { origin, enabled, addedAt, mode, exclusions, inclusions, protections, ...options(rest, rest.hostname) };
+  }
+
+  function covers(site, address) {
+    return site.origin === address.origin || Boolean(site.subdomains && address.hostname?.endsWith("." + site.hostname) &&
+      site.origin.split(":")[0] === address.origin.split(":")[0]);
+  }
+
+  function findSite(sites, address) {
+    return sites.reduce((best, site) => covers(site, address) &&
+      (!best || site.hostname.length > best.hostname.length) ? site : best, null);
+  }
+
   function normalizeStoredSite(value) {
     if (!value || typeof value.origin !== "string") {
       return null;
@@ -50,6 +79,7 @@
       matchPattern: site.matchPattern,
       scriptId: site.scriptId,
       enabled: value.enabled !== false,
+      ...options(value, site.hostname),
       mode: value.mode === "selected" ? "selected" : "page",
       exclusions: HdmRules.normalizeExclusions(value.exclusions),
       inclusions: HdmRules.normalizeInclusions(value.inclusions),
@@ -69,6 +99,7 @@
 
   global.HdmSites = {
     fromUrl,
+    options, storedFields, findSite, covers, canIncludeSubdomains,
     normalizeStoredSite,
     normalizeLibrary,
     ownsRegistration: id => typeof id === "string" && id.startsWith(SCRIPT_PREFIX)

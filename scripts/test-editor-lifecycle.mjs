@@ -20,7 +20,7 @@ const documentFor = route => `<!doctype html><html><head><meta charset="utf-8"><
   #plain{position:absolute;left:600px;top:350px}
   </style></head><body>
   ${route === "/shadow" ? '<section id="host"></section><script>document.getElementById("host").attachShadow({mode:"open"}).innerHTML=\'<article class="tile" style="width:300px;height:180px;background:white"><span class="mark">mark</span></article>\';</script>'
-    : route === "/dialog" ? `<div id="layer" style="background-image:linear-gradient(white,white)"><dialog id="dialog"><img src="${red}"></dialog></div><img id="plain" src="${red}">`
+    : route === "/dialog" ? `<div id="layer" style="background-image:url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)"><dialog id="dialog"><img src="${red}"></dialog></div><img id="plain" src="${red}">`
     : '<div id="work"><span id="keep">keep</span><button id="other">Page action</button></div><div id="scroll"><div>Scrollable area</div></div>'}
   <script>window.keyEvents=[];window.clicks=0;document.addEventListener("keydown",e=>window.keyEvents.push(e.key));document.addEventListener("keyup",e=>window.keyEvents.push(e.key));document.getElementById("other")?.addEventListener("click",()=>window.clicks++);</script>
   </body></html>`;
@@ -136,7 +136,7 @@ await harness.run(async () => {
       }
       Object.assign(outer.style, { position: "fixed", left: "100px", top: "400px", width: "400px", height: "300px", padding: "0", margin: "0", border: "0", background: "white" });
       const background = document.createElement("div"), inner = document.createElement("dialog"), image = document.createElement("img");
-      background.style.backgroundImage = "linear-gradient(white,white)";
+      background.style.backgroundImage = "url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22white%22/%3E%3C/svg%3E)";
       inner.id = "inner-modal";
       Object.assign(inner.style, { position: "fixed", left: "550px", top: "500px", width: "200px", height: "120px", padding: "0", margin: "0", border: "0", background: "white" });
       image.id = "inner-image"; image.src = red;

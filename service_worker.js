@@ -22,22 +22,23 @@ async function getUniversalSites() {
 }
 
 async function saveUniversalSites(sites) {
-  await chrome.storage.local.set({
-    [UNIVERSAL_SITES_KEY]: sites.map(({ origin, enabled, addedAt, mode, exclusions, inclusions, protections }) =>
-      ({ origin, enabled, addedAt, mode: mode === "selected" ? "selected" : "page",
-        exclusions: HdmRules.normalizeExclusions(exclusions), inclusions: HdmRules.normalizeInclusions(inclusions),
-        protections: HdmRules.normalizeExclusions(protections) }))
-  });
+  await chrome.storage.local.set({ [UNIVERSAL_SITES_KEY]: sites.map(HdmSites.storedFields) });
 }
 
-function registrationsFor(site) {
+function pattern(site) {
+  return site.subdomains ? site.matchPattern.replace("://", "://*.") : site.matchPattern;
+}
+
+function registrationsFor(site, library) {
+  const excludeMatches = site.subdomains ? library.filter(other =>
+    other.origin !== site.origin && HdmSites.covers(site, other)).map(pattern) : [];
   const common = {
-    matches: [site.matchPattern], runAt: "document_start", allFrames: true,
+    matches: [pattern(site)], excludeMatches, runAt: "document_start", allFrames: true,
     matchOriginAsFallback: true, persistAcrossSessions: true
   };
   // A registered script runs only for an enabled site, so whole-page sites can turn
   // the filter on before their first paint instead of after a storage read.
-  const boot = site.mode === "selected" ? [] : HdmRuntime.boot;
+  const boot = site.mode === "selected" || site.skipDark ? [] : HdmRuntime.boot;
   return [
     { ...common, id: site.scriptId, css: UNIVERSAL_CSS_FILES, js: [...boot, ...UNIVERSAL_JS_FILES] },
     // "#" separates the shadow registration from host identifiers.
@@ -51,7 +52,7 @@ function sitesWithAccess(sites) {
 
 async function syncRegistrations(sites) {
   const effective = await sitesWithAccess(sites);
-  const desired = effective.filter((site) => site.enabled).flatMap(registrationsFor);
+  const desired = effective.filter((site) => site.enabled).flatMap(site => registrationsFor(site, effective));
   const current = await chrome.scripting.getRegisteredContentScripts();
   const desiredIds = new Set(desired.map((script) => script.id));
   const currentIds = new Set(current.map((script) => script.id));
@@ -60,7 +61,7 @@ async function syncRegistrations(sites) {
     !desiredIds.has(script.id)).map((script) => script.id);
   if (obsolete.length) await chrome.scripting.unregisterContentScripts({ ids: obsolete });
   const updates = desired.filter(script => currentIds.has(script.id) &&
-    Object.entries(script).some(([key, value]) => JSON.stringify(registered.get(script.id)[key]) !== JSON.stringify(value)));
+    Object.entries(script).some(([key, value]) => JSON.stringify(registered.get(script.id)[key] ?? (key === "excludeMatches" ? [] : undefined)) !== JSON.stringify(value)));
   const additions = desired.filter((script) => !currentIds.has(script.id));
   if (updates.length) await chrome.scripting.updateContentScripts(updates);
   if (additions.length) await chrome.scripting.registerContentScripts(additions);
@@ -69,7 +70,7 @@ async function syncRegistrations(sites) {
 
 // The probe finds a listed origin even inside an unlisted tab. Actual theme
 // assets are subsequently injected only into matching, navigation-stable IDs.
-function documentAddress(origins) {
+function documentAddress(origins, branches = []) {
   // Retire a stale themed controller before reinjection without dispatching a
   // page-visible event in ordinary unthemed documents.
   let address = "";
@@ -79,7 +80,9 @@ function documentAddress(origins) {
   }
   if (/^https?:\/\//.test(address) && document.documentElement?.classList.contains("dmx-site")) {
     const url = new URL(address);
-    if (origins.includes(`${url.protocol}//${url.hostname.toLowerCase()}`)) document.dispatchEvent(new Event("hdm-controller-replace"));
+    if (origins.includes(`${url.protocol}//${url.hostname.toLowerCase()}`) ||
+        branches.some(parent => url.protocol === new URL(parent).protocol &&
+          url.hostname.endsWith("." + new URL(parent).hostname))) document.dispatchEvent(new Event("hdm-controller-replace"));
   }
   return address;
 }
@@ -88,7 +91,7 @@ function isDepartedDocument(error) {
   return /No tab with id|No frame with id|No document with id|Frame with ID .* removed|tab was closed|frame was removed/i.test(String(error?.message));
 }
 
-async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBackground = false) {
+async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBackground, branches) {
   const newBudget = () => ({ deadline: Date.now() + PAGE_APPLY_TIMEOUT_MS, expired: false });
   let phase = newBudget();
   async function run(operation, origin) {
@@ -114,13 +117,15 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
     }
   }
   let incomplete = false;
-  const entries = new Map(sites.map((site) => [site.origin, site]));
+  const affected = address => changedOrigins.has(address.origin) ? address.origin :
+    HdmSites.findSite(branches, address)?.origin;
+  const parents = branches.map(site => site.origin);
   const tabs = await run(() => chrome.tabs.query({}));
   async function applyToTab(tab, report) {
     // Existing controllers can still receive messages after scripting access is
     // withheld. Notify them before the document probe, which then cannot run.
     try {
-      await run(() => chrome.tabs.sendMessage(tab.id, { type: "hdm-universal-refresh", origins: [...changedOrigins] }));
+      await run(() => chrome.tabs.sendMessage(tab.id, { type: "hdm-universal-refresh", origins: [...changedOrigins], parents }));
     } catch (error) {
       if (error.message === "apply_superseded") return;
     }
@@ -128,7 +133,7 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
     try {
       documents = await run(() => chrome.scripting.executeScript({
         target: { tabId: tab.id, allFrames: true }, func: documentAddress,
-        args: [[...changedOrigins]], injectImmediately: true
+        args: [[...changedOrigins], parents], injectImmediately: true
       }));
     } catch (error) {
       if (!isDepartedDocument(error) && !/Cannot access|Missing host permission|showing error page|apply_superseded/i.test(String(error.message))) report();
@@ -136,12 +141,13 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
     }
     await Promise.all(documents.map(async (entry) => {
       const address = HdmSites.fromUrl(entry.result);
-      if (!address.supported || !changedOrigins.has(address.origin)) return;
-      if (!isCurrent(address.origin)) return;
+      const origin = address.supported && affected(address);
+      if (!origin || !isCurrent(origin)) return;
+      const owner = HdmSites.findSite(sites, address);
       const target = { tabId: tab.id, documentIds: [entry.documentId] };
-      const runForOrigin = operation => run(operation, address.origin);
+      const runForOrigin = operation => run(operation, origin);
       try {
-        if (entries.get(address.origin)?.enabled) {
+        if (owner?.enabled) {
           // Avoid accumulating imperative stylesheet copies on repeated toggles.
           await runForOrigin(() => chrome.scripting.removeCSS({ target, files: UNIVERSAL_CSS_FILES }));
           await runForOrigin(() => chrome.scripting.insertCSS({ target, files: UNIVERSAL_CSS_FILES }));
@@ -153,7 +159,7 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
         } catch (error) {
           if (!/Receiving end does not exist|Could not establish connection/i.test(String(error.message))) throw error;
         }
-        if (!entries.get(address.origin)?.enabled) {
+        if (!owner?.enabled) {
           await runForOrigin(() => chrome.scripting.removeCSS({ target, files: UNIVERSAL_CSS_FILES }));
         }
       } catch (error) {
@@ -168,7 +174,7 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
   for (const tab of tabs) {
     if (!Number.isInteger(tab.id) || (tab.url && !HdmSites.fromUrl(tab.url).supported)) continue;
     const top = HdmSites.fromUrl(tab.url || "");
-    if (top.supported && changedOrigins.has(top.origin)) waited.push(applyToTab(tab, () => { incomplete = true; }));
+    if (top.supported && affected(top)) waited.push(applyToTab(tab, () => { incomplete = true; }));
     else background.push(tab);
   }
   await Promise.all(waited);
@@ -180,7 +186,7 @@ async function applyToOpenDocuments(sites, changedOrigins, isCurrent, waitForBac
   return incomplete ? "apply_incomplete" : null;
 }
 
-function scheduleApplication(sites, origins, waitForBackground = false) {
+function scheduleApplication(sites, origins, waitForBackground = false, previous = []) {
   const revisions = new Map([...origins].map(origin => {
     const revision = (applicationRevisions.get(origin) || 0) + 1;
     applicationRevisions.set(origin, revision);
@@ -191,7 +197,8 @@ function scheduleApplication(sites, origins, waitForBackground = false) {
     const currentOrigins = new Set([...origins].filter(isCurrent));
     if (!currentOrigins.size) return null;
     try {
-      return await applyToOpenDocuments(sites, currentOrigins, isCurrent, waitForBackground);
+      const branches = [...sites, ...previous].filter(site => site.subdomains && currentOrigins.has(site.origin));
+      return await applyToOpenDocuments(sites, currentOrigins, isCurrent, waitForBackground, branches);
     } catch (error) {
       return error.message === "apply_superseded" ? null : "apply_incomplete";
     }
@@ -211,13 +218,13 @@ async function saveLibrary(previous, next) {
     } catch (rollbackError) {
       throw new Error("recovery_required");
     }
-    throw new Error("save_failed");
+    throw new Error(/quota_bytes|quota.*exceed/i.test(error.message) ? "storage_full" : "save_failed");
   }
 }
 
 async function commitSites(previous, next, origins) {
   const effective = await saveLibrary(previous, next);
-  return { sites: next, application: scheduleApplication(effective, origins) };
+  return { sites: next, application: scheduleApplication(effective, origins, false, previous) };
 }
 
 async function hasAccess(site) {
@@ -234,7 +241,11 @@ async function handleMessage(message) {
     if (!(await hasAccess(site))) throw new Error("permission_required");
     const existing = next.find((entry) => entry.origin === site.origin);
     if (existing) existing.enabled = true;
-    else next.push({ ...site, enabled: true, addedAt: Date.now(), mode: "page", exclusions: [], inclusions: [], protections: [] });
+    else {
+      const inherited = HdmSites.findSite(previous, site);
+      next.push(HdmSites.normalizeStoredSite({ ...inherited, origin: site.origin, subdomains: false,
+        enabled: message.enabled !== false, addedAt: Date.now() }));
+    }
     return commitSites(previous, next, new Set([site.origin]));
   }
   if (message.type === "hdm-universal-restore-site") {
@@ -256,6 +267,18 @@ async function handleMessage(message) {
   }
   if (typeof message.origin !== "string") throw new Error("invalid_message");
   const index = next.findIndex((site) => site.origin === message.origin);
+  if (message.type === "hdm-site-options") {
+    if (index < 0) throw Error("site_not_found");
+    const options = message.options;
+    if (!options || !Object.entries(options).every(([key, value]) =>
+      ["brightness", "contrast"].includes(key) ? Number.isInteger(value) && value >= 50 && value <= 150 :
+      ["skipDark", "subdomains"].includes(key) && typeof value === "boolean")) throw Error("invalid_message");
+    next[index] = HdmSites.normalizeStoredSite({ ...next[index], ...options });
+    if (next[index].subdomains !== previous[index].subdomains) return commitSites(previous, next, new Set([message.origin]));
+    if (next[index].skipDark !== previous[index].skipDark) await saveLibrary(previous, next);
+    else await saveUniversalSites(next);
+    return { sites: next };
+  }
   if (message.type === "hdm-rule-update") {
     if (index < 0) throw Error("site_not_found");
     const fields = { exclusion: "exclusions", inversion: "inclusions", protection: "protections" };
@@ -327,9 +350,15 @@ async function handleMessage(message) {
       if (!next[index].enabled) throw new Error("site_paused");
       const [rule] = HdmRules.normalizeExclusions([message.rule]);
       if (!rule) throw new Error("invalid_rule");
-      if (rules.some(existing => HdmRules.identity(existing) === HdmRules.identity(rule))) return { sites: previous };
-      if (rules.length >= HdmRules.MAX_RULES) throw new Error("too_many_rules");
-      next[index][list] = HdmRules.normalizeExclusions([...rules, rule]);
+      const duplicate = rules.findIndex(existing => HdmRules.identity(existing) === HdmRules.identity(rule));
+      if (duplicate >= 0) {
+        if (rules[duplicate].invertMedia === rule.invertMedia && rules[duplicate].enabled !== false) return { sites: previous };
+        const updated = { ...rules[duplicate], invertMedia: rule.invertMedia, enabled: true };
+        next[index][list] = HdmRules.normalizeExclusions(rules.map((old, i) => i === duplicate ? updated : old));
+      } else {
+        if (rules.length >= HdmRules.MAX_RULES) throw new Error("too_many_rules");
+        next[index][list] = [...rules, rule];
+      }
     } else {
       const key = HdmRules.identity(message);
       next[index][list] = rules.filter(rule => HdmRules.identity(rule) !== key);
@@ -338,7 +367,10 @@ async function handleMessage(message) {
     return { sites: next };
   } else if (message.type === "hdm-universal-remove-site") {
     if (index < 0) return { sites: previous };
-    next.splice(index, 1);
+    const [removed] = next.splice(index, 1);
+    const result = await commitSites(previous, next, new Set([message.origin]));
+    await chrome.storage.session.set({ removedSite: HdmSites.storedFields(removed) }).catch(() => {});
+    return result;
   } else if (message.type === "hdm-universal-set-enabled") {
     if (typeof message.enabled !== "boolean") throw new Error("invalid_message");
     if (index < 0) throw new Error("site_not_found");
@@ -349,6 +381,18 @@ async function handleMessage(message) {
   }
   return commitSites(previous, next, new Set([message.origin]));
 }
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "toggle-site") return;
+  return enqueue(async () => {
+    const address = HdmSites.fromUrl(tab?.url);
+    if (!address.supported) return;
+    const owner = HdmSites.findSite(await getUniversalSites(), address);
+    if (!owner) return;
+    return handleMessage({ type: owner.origin === address.origin ? "hdm-universal-set-enabled" : "hdm-universal-add-site",
+      origin: address.origin, url: tab.url, enabled: !owner.enabled });
+  }).catch(() => console.warn("Hardcode Dark Mode: unable to toggle the site."));
+});
 
 async function reconcileUniversalSites() {
   const sites = await getUniversalSites();

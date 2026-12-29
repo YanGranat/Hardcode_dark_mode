@@ -7,6 +7,48 @@ const add = url => ({ type: "hdm-universal-add-site", url });
 const remove = origin => ({ type: "hdm-universal-remove-site", origin });
 const toggle = (origin, enabled) => ({ type: "hdm-universal-set-enabled", origin, enabled });
 
+test("subdomain inheritance is protocol-bound, respects paused overrides and can be removed", async () => {
+  const h = worker(1000);
+  const origin = "https://parent.test", child = "https://docs.parent.test";
+  await h.send(add(origin));
+  const options = { subdomains: true, skipDark: true, brightness: 85, contrast: 110 };
+  assert.equal((await h.send({ type: "hdm-site-options", origin, options })).ok, true);
+  const registration = () => h.state.scripts.find(entry => entry.css && entry.id.endsWith(origin));
+  assert.deepEqual(registration().matches, ["https://*.parent.test/*"]);
+  assert(!registration().js.includes("content/boot.js"));
+  for (const url of ["https://notparent.test", "http://docs.parent.test", "chrome://settings/"]) {
+    await h.fire("command", "toggle-site", { url });
+  }
+  assert.equal(h.state.sites.length, 1);
+  await h.fire("command", "toggle-site", { url: child });
+  assert.deepEqual(registration().excludeMatches, [child + "/*"]);
+  assert.equal(h.state.sites[1].enabled, false);
+  assert.equal(h.state.sites[1].brightness, 85);
+  assert.equal(h.state.sites[1].subdomains, undefined);
+  await h.fire("command", "toggle-site", { url: child });
+  assert(h.state.sites.every(site => site.enabled));
+  await h.send(remove(child));
+  assert.deepEqual(registration().excludeMatches, []);
+  assert.equal(h.state.removedSite.origin, child);
+  await h.send({ type: "hdm-site-options", origin, options: { subdomains: false, skipDark: false } });
+  assert.deepEqual(registration().matches, [origin + "/*"]);
+  assert(registration().js.includes("content/boot.js"));
+});
+
+test("invalid site options and exhausted local storage leave the existing library intact", async () => {
+  const h = worker(), origin = "https://parent.test";
+  await h.send(add(origin));
+  for (const options of [{ enabled: false }, { contrast: -2 }, { brightness: "100%" }, { subdomains: 1 }]) {
+    assert.equal((await h.send({ type: "hdm-site-options", origin, options })).error, "invalid_message");
+  }
+  const saved = clone(h.state.sites);
+  h.api.storage.local.set = async () => { throw Error("Resource::kQuotaBytes quota exceeded"); };
+  const result = await h.send({ type: "hdm-library-import", sites: [{ origin: "https://child.test" }] });
+  assert.equal(result.error, "storage_full");
+  assert.deepEqual(h.state.sites, saved);
+  assert.equal(h.state.scripts.length, 2);
+});
+
 test("document probes notify only changed library origins, including related frames", async () => {
   const h = worker(), execute = h.api.scripting.executeScript;
   let probe;

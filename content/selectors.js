@@ -9,7 +9,7 @@
   }
   const allowed = element => element instanceof Element && !["HTML", "BODY", "HEAD"].includes(element.tagName);
   function stableToken(value) {
-    return Boolean(value) && !/^(?:dmx-|hdm-|:|radix-|headlessui-|ember\d|mui-\d|css-[a-z0-9]+$|sc-[a-zA-Z0-9]+$|jsx-\d)/.test(value);
+    return Boolean(value) && !/^(?:dmx-|hdm-|:|«|_r_[0-9a-z]+_$|mantine-|react-aria|radix-|headlessui-|ember\d|mui-\d|css-[a-z0-9]+$|sc-[a-zA-Z0-9]+$|jsx-\d)/.test(value);
   }
   const stableClasses = element => [...element.classList].filter(stableToken);
 
@@ -34,10 +34,10 @@
     if (!structural && stableToken(element.id) && unique(`#${CSS.escape(element.id)}`)) return `#${CSS.escape(element.id)}`;
     const classes = stableClasses(element).slice(0, 3);
     const named = CSS.escape(element.localName) + classes.map(name => `.${CSS.escape(name)}`).join("");
-    if (unique(named) && (!structural || classes.length)) return named;
+    if (!structural && unique(named)) return named;
     let selector = "", anchored = false;
     for (let node = element; node; node = node.parentElement) {
-      let part = CSS.escape(node.localName) + (structural ? stableClasses(node).slice(0, 3).map(name => `.${CSS.escape(name)}`).join("") : "");
+      let part = CSS.escape(node.localName) + (structural ? stableClasses(node).filter(name => !/__[\w-]{5,}$/.test(name)).slice(0, 3).map(name => `.${CSS.escape(name)}`).join("") : "");
       // Top-level children of a shadow root have siblings but no parent element.
       const container = node.parentElement || (node.parentNode?.nodeType === 11 ? node.parentNode : null);
       if (stableToken(node.id) && (!structural || node !== element) && (!structural || !["html", "body"].includes(node.localName))) part = `#${CSS.escape(node.id)}`;
@@ -50,7 +50,7 @@
       }
       selector = part + (selector ? ` > ${selector}` : "");
       if (!["html", "body"].includes(node.localName) && /[.#]/.test(part)) anchored = true;
-      if (unique(selector) && (!structural || anchored)) return selector;
+      if (unique(selector) && (!structural || (anchored && node !== element))) return selector;
     }
     if (structural) return selector;
     throw new Error("selector_unavailable");
@@ -93,7 +93,20 @@
 
   function resolveRule(rule) {
     const primary = resolvePath(rule.path);
-    if (primary.conflict) return null;
+    const transient = rule.path.some(part => /#(?:«|_r_[0-9a-z]+_|mantine-|react-aria)/.test(part));
+    if (primary.conflict || transient) {
+      if (!rule.fallbackPath?.every(anchoredSelector)) return null;
+      const fallback = resolvePath(rule.fallbackPath).element;
+      if (!fallback || transient) return fallback || null;
+      let candidate = fallback;
+      try {
+        for (let i = rule.path.length - 1; i >= 0; i--) {
+          if (!candidate?.matches(rule.path[i])) return null;
+          candidate = candidate.getRootNode().host;
+        }
+      } catch { return null; }
+      return candidate ? null : fallback;
+    }
     if (primary.element) {
       // A reused ID with a different element type must not redirect a rule.
       const expected = rule.fallbackPath?.at(-1).split(" > ").at(-1);
@@ -106,15 +119,15 @@
     return resolvePath(rule.fallbackPath).element || null;
   }
 
-  const resolveRules = rules => rules.flatMap(rule => rule.matchAll
-    ? resolveGroupResult(rule).elements : [resolveRule(rule)].filter(Boolean));
+  const resolveRules = (rules, protection = false) => rules.flatMap(rule => rule.matchAll
+    ? resolveGroupResult(rule, protection).elements : [resolveRule(rule)].filter(Boolean));
   function inside(element, roots) {
     for (let node = composedParent(element); node; node = composedParent(node)) if (roots.includes(node)) return true;
     return false;
   }
 
 
-  const MAX_MATCHES = 500;
+  const MAX_MATCHES = 5000, MAX_PROTECTED = 500;
   const MAX_ANCESTORS = 8;
 
   function segmentFor(element) {
@@ -127,7 +140,7 @@
     throw new Error("group_unavailable");
   }
 
-  function groupRuleFor(element) {
+  function groupRuleFor(element, protection = false) {
     const path = [];
     for (let node = element; node; node = node.getRootNode().host) {
       if (!allowed(node) || !node.isConnected) throw new Error("group_unavailable");
@@ -136,11 +149,11 @@
     }
     const [rule] = HdmRules.normalizeExclusions([{ path, matchAll: true, label: path.at(-1) }]);
     if (!rule) throw new Error("group_unavailable");
-    if (!resolveGroupResult(rule).elements.includes(element)) throw new Error("group_unavailable");
+    if (!resolveGroupResult(rule, protection).elements.includes(element)) throw new Error("group_unavailable");
     return rule;
   }
 
-  function resolveGroupResult(rule) {
+  function resolveGroupResult(rule, protection = true) {
     const [normalized] = HdmRules.normalizeExclusions([rule]);
     if (!normalized?.matchAll) return { elements: [], overflow: false };
     let scopes = [document], total = 0;
@@ -148,10 +161,15 @@
       for (let index = 0; index < normalized.path.length; index++) {
         const matches = new Set();
         for (const scope of scopes) {
+          if (!protection && matches.size === MAX_MATCHES && index !== normalized.path.length - 1) break;
           const found = scope.querySelectorAll(normalized.path[index]);
           for (const element of found) {
             if (owned(element)) continue;
-            if (++total > MAX_MATCHES) return { elements: [], overflow: true };
+            if (protection && ++total > MAX_PROTECTED) return { elements: [], overflow: true };
+            if (!protection && matches.size >= MAX_MATCHES) {
+              if (index === normalized.path.length - 1) return { elements: [...matches], overflow: true };
+              break;
+            }
             if (allowed(element)) matches.add(element);
           }
         }

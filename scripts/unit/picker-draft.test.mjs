@@ -39,6 +39,17 @@ function fixture({ invert = true, initialRule, saved = [] } = {}) {
   return { draft, context, matches, node, a, b, child, nextChild, outside, choose, saved };
 }
 
+test("image inversion applies only to the selected target and is reflected in the preview", () => {
+  const h = fixture({ invert: false });
+  h.choose(h.a);
+  h.draft.effect(true);
+  const state = h.draft.snapshot();
+  assert.equal(state.preview.exclusion.invertMedia, true);
+  assert.deepEqual(state.preview.exclusion, state.save.rule);
+  h.draft.select(h.b);
+  assert.equal(h.draft.snapshot().save.rule.invertMedia, undefined);
+});
+
 test("commands expose coherent preview and save bundles without an extra synchronization call", () => {
   const h = fixture(), { draft } = h;
   assert.equal(h.choose(h.a).status, "chosen");
@@ -227,7 +238,7 @@ function adapterFixture() {
     getClientRects: () => [{}], contains: () => false,
     replaceChildren() { this.children = []; },
   });
-  const controls = ["host", "panel", "outline", "title", "status", "larger", "smaller", "one", "similar",
+  const controls = ["host", "panel", "outline", "title", "status", "larger", "smaller", "one", "similar", "effects", "preserve", "invertMedia",
     "matchCount", "rootContext", "exceptionsSection", "exceptionList", "emptyExceptions", "addException",
     "legacySection", "legacyList", "back", "applyException", "save", "cancel"];
   const renderer = {

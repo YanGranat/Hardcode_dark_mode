@@ -3,34 +3,77 @@
     return color === "transparent" || /^rgba\([^)]*,\s*0(?:\.0+)?%?\s*\)$/i.test(color) ||
       /\/\s*0(?:\.0+)?%?\s*\)$/.test(color);
   }
+  function nativeDark(fallback) {
+    const root = document.documentElement;
+    if (!root || !document.body) return false;
+    for (const node of [document.body, root]) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (isTransparent(color)) continue;
+      const rgb = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(color);
+      if (!rgb || Number(rgb[4]) < 0.5 || (node === root && fallback?.isConnected &&
+          color === "rgb(255, 255, 255)")) continue;
+      return 0.213 * rgb[1] + 0.715 * rgb[2] + 0.072 * rgb[3] < 112;
+    }
+    const scheme = getComputedStyle(root).colorScheme;
+    return scheme?.includes("dark") && (!scheme.includes("light") || matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  function watchTheme(update) {
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    let frame = 0;
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
+    };
+    const observer = new MutationObserver(records => {
+      if (records.some(({ target, addedNodes, removedNodes }) =>
+        target === document.documentElement || target === document.body || target.nodeName === "STYLE" ||
+        [...addedNodes, ...removedNodes].some(node => ["BODY", "HTML", "LINK", "STYLE"].includes(node.nodeName)))) schedule();
+    });
+    observer.observe(document, { subtree: true, attributes: true, childList: true,
+      attributeFilter: ["class", "style", "data-theme", "data-mode", "data-color-scheme", "data-bs-theme", "media", "disabled"] });
+    query.addEventListener("change", schedule);
+    window.addEventListener("resize", schedule);
+    const check = event => {
+      if (event.target.nodeName === "LINK" || event.target === document.documentElement || event.target === document.body) schedule();
+    };
+    for (const name of ["load", "transitionend", "animationend"]) document.addEventListener(name, check, true);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      query.removeEventListener("change", schedule);
+      window.removeEventListener("resize", schedule);
+      for (const name of ["load", "transitionend", "animationend"]) document.removeEventListener(name, check, true);
+    };
+  }
+
   function create() {
     const shadowStyleAttribute = "data-hdm-universal-shadow-style";
     const bodyStyleAttribute = "data-hdm-universal-body-style";
-    const mediaSelector = 'img, video, iframe, [style*="background-image"]';
+    const mediaSelector = 'img, video, iframe, [style*="url(" i]:where([style*="background" i])';
     // Mirrors styles/universal.css for content inside open shadow roots.
     const shadowMediaCSS = `@media screen {
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(${mediaSelector}) {
         filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
       }
-      :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="background-image"] :is(${mediaSelector}),
+      :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="url(" i]:where([style*="background" i]) :is(${mediaSelector}),
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) canvas {
         filter: none !important;
       }
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:fullscreen, :modal, :popover-open):not(video):not(img):not(iframe):not(canvas):not([data-hdm-picker]) {
-        filter: invert(90%) hue-rotate(180deg) !important;
+        filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg)) !important;
       }
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(video, img, iframe):is(:fullscreen, :modal, :popover-open) {
         filter: none !important;
       }
       @scope (:host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:fullscreen, :modal, :popover-open)) to (:fullscreen, :modal, :popover-open) {
         :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :scope :is(${mediaSelector}) { filter: invert(100%) contrast(125%) hue-rotate(180deg) !important; }
-        :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :scope [style*="background-image"] :is(${mediaSelector}) { filter: none !important; }
+        :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :scope [style*="url(" i]:where([style*="background" i]) :is(${mediaSelector}) { filter: none !important; }
       }
       :host-context(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:modal, :popover-open)::backdrop {
         filter: brightness(10%) !important;
       }
     }`;
-    let enabled = false;
+    let enabled = false, stopWatching = null, toneStyle = null;
     let mode = "page";
     let currentSite = null, currentAccess = false, accessDenied = false, matchViewer = null;
     let revision = 0;
@@ -53,8 +96,10 @@
     function dispose() {
       if (disposed) return;
       disposed = true; revision++;
+      stopWatching?.();
       clearTimeout(retryTimer); retryTimer = null;
       matchViewer?.close();
+      toneStyle?.remove();
       disable();
       try { chrome.storage?.onChanged.removeListener(onStorage); } catch {}
       try { chrome.runtime?.onMessage.removeListener(onMessage); } catch {}
@@ -76,6 +121,8 @@
       if (!alive()) return;
       const root = document.documentElement;
       if (!enabled || !root) return;
+      if (root.classList.contains("dmx-auto") !== Boolean(stopWatching)) root.classList.toggle("dmx-auto", Boolean(stopWatching));
+      if (toneStyle && !toneStyle.isConnected) (document.head || root).appendChild(toneStyle);
       if (rootObserver && observedRoot !== root) {
         rootObserver.disconnect();
         rootObserver.observe(root, { attributes: true, attributeFilter: ["class"] });
@@ -196,7 +243,7 @@
       document.removeEventListener("load", onBackgroundLoad, true);
       window.removeEventListener("resize", onBackgroundResize);
       document.dispatchEvent(new Event("hdm-shadow-disable"));
-      document.documentElement?.classList.remove("dmx-on", "dmx-site-universal", "dmx-site", "dmx-mode-selected", "dmx-boot");
+      document.documentElement?.classList.remove("dmx-on", "dmx-site-universal", "dmx-site", "dmx-mode-selected", "dmx-boot", "dmx-auto");
       for (const style of shadowStyles.values()) style.remove();
       shadowStyles.clear();
       bodyStyle?.remove();
@@ -206,10 +253,30 @@
     function applySite(site, active) {
       currentSite = site || null;
       mode = site?.mode || "page";
+      stopWatching?.(); stopWatching = null;
+      if (active && site.skipDark) {
+        endBoot();
+        document.documentElement?.classList.add("dmx-auto");
+        stopWatching = watchTheme(() => {
+          if (alive() && enabled === Boolean(nativeDark(bodyStyle))) paintSite(site, !enabled);
+        });
+        active = !nativeDark(bodyStyle);
+      }
+      paintSite(site, active);
+    }
+
+    function paintSite(site, active) {
+      toneStyle?.remove();
+      toneStyle = null;
+      if (active && (site.brightness || site.contrast)) {
+        toneStyle = document.createElement("style");
+        toneStyle.setAttribute("data-hdm-rule-style", "");
+        toneStyle.textContent = `html.dmx-site { --hdm-site-filter: invert(90%) hue-rotate(180deg) brightness(${site.brightness || 100}%) contrast(${site.contrast || 100}%); }`;
+      }
       if (active) enable();
       else disable();
       exclusions.set(site?.exclusions, Boolean(active) && mode === "page");
-      inclusions.set(site?.inclusions, Boolean(active) && mode === "selected", site?.protections);
+      inclusions.set(site?.inclusions, Boolean(active) && mode === "selected", site?.protections, site);
     }
 
     async function refresh(retrying = false) {
@@ -226,7 +293,7 @@
           .then(access => ({ access }), error => ({ error }));
         const stored = await chrome.storage.local.get({ universalSites: [] });
         if (!alive() || request !== revision) return false;
-        const site = HdmSites.normalizeLibrary(stored.universalSites).find(site => site.origin === origin);
+        const site = HdmSites.findSite(HdmSites.normalizeLibrary(stored.universalSites), HdmSites.fromUrl(origin));
         matchViewer?.close();
         const provisionalActive = Boolean(site?.enabled && !accessDenied);
         applySite(site, provisionalActive);
@@ -244,7 +311,7 @@
       } catch (error) {
         if (alive() && request === revision) {
           currentAccess = false; matchViewer?.close();
-          if (!settingsApplied) disable();
+          if (!settingsApplied) applySite(null, false);
           if (retryAttempt < retryDelays.length) retryTimer = setTimeout(() => {
             retryTimer = null;
             if (request === revision && alive()) void refresh(true);
@@ -262,6 +329,28 @@
     }
     function onMessage(message, sender, sendResponse) {
       if (!alive()) return false;
+      if (message?.type === "hdm-rule-status" && sender.id === chrome.runtime.id) {
+        if (!currentSite || !currentAccess || message.origin !== pageOrigin() || currentSite.origin !== message.origin) return false;
+        const missing = [];
+        const check = (rule, kind, parent = null, roots = null) => {
+          if (rule.enabled === false) return;
+          const result = rule.matchAll ? HdmSelectors.resolveGroupResult(rule, kind === "protection")
+            : { elements: HdmSelectors.resolveRules([rule]) };
+          if (result.overflow) return;
+          const found = roots ? result.elements.filter(node => HdmSelectors.inside(node, roots)) : result.elements;
+          if (!found.length) missing.push(HdmRules.statusKey(kind, rule, parent));
+          else if (kind === "inversion") for (const child of rule.protections || []) check(child, "protection", rule, found);
+        };
+        if (enabled) {
+          if (mode === "page") currentSite.exclusions.forEach(rule => check(rule, "exclusion"));
+          else {
+            currentSite.inclusions.forEach(rule => check(rule, "inversion"));
+            currentSite.protections.forEach(rule => check(rule, "protection"));
+          }
+        }
+        sendResponse({ ok: true, native: Boolean(stopWatching && !enabled), missing });
+        return false;
+      }
       if (message?.type === "hdm-rule-show" && sender.id === chrome.runtime.id) {
         refresh().then(applied => {
           if (!applied || !currentSite || !currentAccess) throw Error("settings_changed");
@@ -276,7 +365,7 @@
           }
           const rule = rules?.find(rule => HdmRules.identity(rule) === HdmRules.identity(message));
           if (!rule) throw Error("rule_not_found");
-          matchViewer = HdmMatches.open(rule, { language: message.language, parentRule,
+          matchViewer = HdmMatches.open(rule, { language: message.language, parentRule, protection: message.kind === "protection",
             scopes: () => [document, ...shadowStyles.keys()], onClose() { matchViewer = null; } });
           sendResponse({ ok: true });
         }).catch(error => sendResponse({ ok: false, error: error.message }));
@@ -285,14 +374,15 @@
       if (message?.type === "hdm-exclusion-pick" && sender.id === chrome.runtime.id) {
         refresh().then((applied) => {
           if (!applied) throw new Error("settings_changed");
-          if (message.action || message.mode !== mode || (message.rule && mode !== "selected")) throw new Error("settings_changed");
+          if (!currentAccess || currentSite?.origin !== pageOrigin() || message.action || message.mode !== mode || (message.rule && mode !== "selected")) throw new Error("settings_changed");
           (mode === "selected" ? inclusions : exclusions).start(message.language, pageOrigin(), message.rule || null);
           sendResponse({ ok: true });
         }).catch(error => sendResponse({ ok: false, ...(["editor_open", "selector_unavailable"].includes(error.message) ? { error: error.message } : {}) }));
         return true;
       }
       if (message?.type !== "hdm-universal-refresh" || sender.id !== chrome.runtime.id) return false;
-      if (message.origins && !message.origins.includes(pageOrigin())) return false;
+      if (message.origins && !message.origins.includes(pageOrigin()) && !message.parents?.some(origin =>
+        HdmSites.covers({ ...HdmSites.fromUrl(origin), subdomains: true }, HdmSites.fromUrl(pageOrigin())))) return false;
       refresh().then(() => sendResponse({ enabled }));
       return true;
     }

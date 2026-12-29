@@ -19,7 +19,9 @@ test("runtime catalogs and browser metadata expose the same languages with an En
   assert.equal(JSON.parse(read("manifest.json")).default_locale, "en");
   for (const code of expected) {
     const messages = JSON.parse(read(`_locales/${code}/messages.json`));
-    assert.equal(messages.extensionName.message, "Hardcode Dark Mode");
+    assert.match(messages.extensionName.message, /^Hardcode Dark Mode: .+/);
+    assert(messages.extensionName.message.length <= 75);
+    assert(messages.toggleSite.message);
     assert.equal(messages.extensionActionTitle.message, "Hardcode Dark Mode");
     assert(messages.extensionDescription.message.length <= 132, `${code}: description exceeds the browser limit`);
   }
@@ -62,7 +64,7 @@ test("all UI catalogs have complete keys and unchanged interpolation contracts",
     }
   }
   assert.equal(popup.translate("es", "enableSite", { site: "{site}" }).includes("{site}"), true);
-  assert.equal(editor.picker("de", false).title, "Element ausschließen");
+  assert.equal(editor.picker("de", false).title, "Element anpassen");
   assert.equal(editor.picker("es", true).title, "Configurar bloque");
   assert.equal(editor.picker("uk", true).title, "Налаштувати блок");
 });

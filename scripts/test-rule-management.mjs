@@ -222,6 +222,7 @@ await harness.run(async () => {
   console.log("PASS shadow matches, navigation and backup import preserve saved rule metadata");
 
   await page.evaluate(() => document.body.replaceChildren(document.createElement("div")));
+  assert.equal((await send({ type: "hdm-universal-set-mode", origin, mode: "page" })).ok, true);
   const single = { path: ["div"], label: "div" };
   assert.equal((await send({ type: "hdm-exclusion-add", origin, rule: single })).ok, true);
   viewer = await show("exclusion", single);
@@ -239,8 +240,8 @@ await harness.run(async () => {
   await dismiss();
   await page.evaluate(() => document.body.append(document.createElement("div")));
   viewer = await show("exclusion", all);
-  assert.match(await viewer.locator('[role="status"]').textContent(), /Too many matches/);
-  assert.equal(await viewer.locator(".outline").count(), 0, "overflow never shows an incomplete group");
+  assert.match(await viewer.locator('[role="status"]').textContent(), /Matches: 501/);
+  assert.equal(await page.locator('[data-hdm-excluded="root"]').count(), 501);
   await dismiss();
   const focused = locator => locator.evaluate(node => node === document.activeElement);
   const focusRules = ["alpha", "beta", "gamma"].map(value => ({ path: [`#${value}`], label: "section", name: value }));
@@ -377,7 +378,9 @@ await harness.run(async () => {
     await languageTrigger.press("Space");
     await popup.keyboard.press("Tab");
     assert.equal(await languageTrigger.getAttribute("aria-expanded"), "false");
-    assert.equal(await focused(popup.locator("#current-site-enabled")), true, "Tab resumes at the next page control");
+    assert.equal(await focused(popup.locator("#options-toggle")), true, "Tab resumes at site settings");
+    await popup.keyboard.press("Tab");
+    assert.equal(await focused(popup.locator("#current-site-enabled")), true, "The site switch follows settings");
     await languageTrigger.click();
     await popup.locator("#library-sort").click();
     assert.equal(await languageTrigger.getAttribute("aria-expanded"), "false");
@@ -431,6 +434,12 @@ await harness.run(async () => {
   await popup.locator("#toast-action").click();
   await popup.waitForFunction(() => document.getElementById("toast-text").textContent === translate("siteRestored"));
   assert.equal((await stored()).inclusions[0].path[0], "#workspace", "translated Undo retains its original action");
+  await popup.locator("#current-site-action").click();
+  await popup.locator("#toast-action").waitFor({ state: "visible" });
+  await popup.reload();
+  await popup.locator("#restore-site").click();
+  await popup.waitForFunction(() => document.getElementById("toast-text").textContent === translate("siteRestored"));
+  assert.equal((await stored()).inclusions[0].path[0], "#workspace", "restore survives reopening the popup");
   if (!await popup.locator("#exclusion-details").evaluate(node => node.open)) {
     await popup.locator("#exclusion-details > summary").click();
   }
@@ -470,5 +479,5 @@ await harness.run(async () => {
   await earlyPopup.close();
   console.log("PASS five-language menu navigation, dismissal, persisted choice, options, editor and match viewer");
   assert.deepEqual(errors, [], "rule management produces no page errors");
-  console.log("PASS exact match-budget boundary excludes owned nodes and fails closed on authored overflow");
+  console.log("PASS long page rules remain active beyond the protection budget");
 });

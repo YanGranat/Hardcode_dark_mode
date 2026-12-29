@@ -106,11 +106,30 @@ await harness.run(async () => {
     }
     await new Promise(resolve => requestAnimationFrame(resolve));
   }, operation);
+  await page.evaluate(async () => {
+    const feed = document.createElement("aside");
+    document.body.append(feed);
+    for (let i = 0; i < 5; i++) {
+      feed.className = "tick-" + i;
+      feed.replaceChildren(document.createElement("span"));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    feed.remove();
+  });
+  assert.equal((await isolated("counts")).queries, 0, "unrelated branches do not trigger selector scans");
   await frames("text");
   assert.equal((await isolated("counts")).queries, 0, "text-only updates must not rescan simple rules");
   await send({ type: "hdm-universal-set-mode", mode: "selected" });
   await send({ type: "hdm-inversion-save", rule: { path: ["#work"] } });
   await page.waitForFunction(() => document.getElementById("work").hasAttribute("data-hdm-inverted"));
+  const status = () => popup.evaluate(({ tabId, origin }) =>
+    chrome.tabs.sendMessage(tabId, { type: "hdm-rule-status", origin }, { frameId: 0 }), { tabId, origin });
+  assert.equal((await status()).missing.length, 0);
+  await page.locator("#work").evaluate(node => node.id = "hidden-work");
+  assert.equal((await status()).missing.length, 1);
+  await page.locator("#hidden-work").evaluate(node => node.id = "work");
+  await page.waitForSelector("#work[data-hdm-inverted]");
+  assert.equal((await status()).missing.length, 0);
   assert.equal(await page.locator("#work").evaluate(node => getComputedStyle(node).filter), pageFilter,
     "selected blocks and page surfaces share the inversion formula");
   await isolated("reset");
@@ -147,7 +166,7 @@ await harness.run(async () => {
   await page.waitForFunction(() => document.getElementById("dynamic-keep").getAttribute("data-hdm-excluded") === "root");
   const capture = () => page.locator("#dynamic-keep").screenshot().then(png => decodePng(page, png));
   const original = await capture();
-  await page.locator("#dynamic-media").evaluate(node => node.style.backgroundImage = "linear-gradient(red, blue)");
+  await page.locator("#dynamic-media").evaluate(node => node.style.backgroundImage = "url(data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22%3E%3Crect%20width=%221%22%20height=%221%22%20fill=%22red%22/%3E%3C/svg%3E)");
   await page.waitForFunction(() => document.getElementById("dynamic-keep").getAttribute("data-hdm-excluded") === "inside");
   assert.deepEqual((await capture()).pixels, original.pixels, "a new media ancestor must not compensate the exclusion twice");
   await page.locator("#dynamic-media").evaluate(node => node.style.removeProperty("background-image"));
@@ -192,4 +211,80 @@ await harness.run(async () => {
   await page.evaluate(() => document.querySelectorAll("input.state-group").forEach(input => input.checked = false));
   await page.waitForFunction(() => !document.getElementById("state-work").hasAttribute("data-hdm-cutout"));
   console.log("PASS property-only group overflow suspends protection safely and releases it when matches disappear");
+
+  harness.deadline();
+  const domain = "https://library.test", child = "https://docs.library.test";
+  await context.route("https://*.library.test/**", route => route.fulfill({
+    contentType: "text/html", body: `<!doctype html><style>
+      body{background:white;margin:0}body[data-theme="night"]{background:#111}
+      @media(prefers-color-scheme:dark){body{background:#181818}}
+      #surface{width:320px;height:180px;background:#eee;view-transition-name:surface}
+      #original{width:120px;height:90px;background:#245675}
+      ::view-transition-group(*){animation-duration:20s}
+      </style><div id="surface"><div id="original"></div></div>
+      <table style="position:absolute;left:400px;top:0;width:200px;height:60px"><tr><td>Contents</td></tr></table>
+      <div id="plain" style="background-image:none"></div>
+      <div id="gradient" style="background-image:linear-gradient(white,white)"></div>
+      <div id="shorthand" style="background:url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)"></div>
+      <div id="container"><div class="Card_root__a1B2c" id="_r_3_"></div></div>`
+  }));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(child);
+  const on = expected => page.waitForFunction(value => document.documentElement.classList.contains("dmx-on") === value, expected);
+  const settings = options => send({ type: "hdm-site-options", origin: domain, options });
+  await send({ type: "hdm-universal-add-site", url: domain });
+  await settings({ subdomains: true, skipDark: true });
+  await on(true);
+  await page.reload(); await on(true);
+  const filtersFor = () => page.evaluate(() => ["plain","gradient","shorthand"].map(id => getComputedStyle(document.getElementById(id)).filter));
+  const [plain, gradient, shorthand] = await filtersFor();
+  assert.equal(plain, "none"); assert.equal(gradient, "none"); assert.match(shorthand, /invert/);
+  await send({ type: "hdm-exclusion-add", origin: domain, rule: { path: ["#shorthand"], invertMedia: true } });
+  await page.waitForFunction(() => getComputedStyle(document.getElementById("shorthand")).filter === "none");
+  await page.emulateMedia({ colorScheme: "dark" }); await on(false);
+  await page.emulateMedia({ colorScheme: "light" }); await on(true);
+  await page.evaluate(() => document.body.dataset.theme = "night"); await on(false);
+  await page.evaluate(() => delete document.body.dataset.theme); await on(true);
+  const rgb = async (x, y) => (await decodePng(page, await page.screenshot({ clip: { x, y, width: 2, height: 2 } }))).pixels[0];
+  const initial = await rgb(200, 120);
+  assert(initial < 50);
+  await page.evaluate(async () => {
+    window.transition = document.startViewTransition(() => document.body.dataset.step = "2");
+    await transition.ready;
+  });
+  assert(Math.abs(await rgb(200, 120) - initial) <= 2, "named snapshots retain page colors during transitions");
+  await page.evaluate(() => transition.skipTransition());
+  const actual = await popup.evaluate(async url => (await chrome.tabs.query({})).find(tab => tab.url?.startsWith(url)).id, child);
+  const [dynamic] = await worker.evaluate(tabId => chrome.scripting.executeScript({ target: { tabId }, func: () => {
+    const card = document.querySelector("#container div");
+    const rule = HdmSelectors.ruleFor(card);
+    const other = document.body.appendChild(document.createElement("div"));
+    other.id = card.id; card.id = "«r6»"; card.className = "Card_root__b7F2b";
+    const survived = HdmSelectors.resolveRule(rule) === card;
+    card.className = "newsletter";
+    const newsletter = HdmSelectors.ruleFor(card);
+    other.className = "newsletter";
+    return { survived, disambiguated: HdmSelectors.resolveRule(newsletter) === card };
+  }}), actual);
+  assert.deepEqual(dynamic.result, { survived: true, disambiguated: true });
+  await settings({ brightness: 65, contrast: 100 });
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).filter.includes("brightness"));
+  assert(await rgb(200, 120) < initial - 8);
+  await send({ type: "hdm-universal-set-mode", origin: domain, mode: "selected" });
+  await send({ type: "hdm-inversion-save", origin: domain, rule: { path: ["#surface"], protections: [{ path: ["#original"] }] } });
+  await page.waitForFunction(() => document.querySelector("#surface").getAttribute("data-hdm-cutout") === "mask");
+  assert.equal(await rgb(30, 30), 36, "a tone change preserves the unfiltered region");
+  assert(await rgb(200, 120) < initial - 8);
+  await settings({ brightness: 100, contrast: 100 });
+  await page.waitForFunction(() => !document.querySelector('feComponentTransfer[result="brightness"]'));
+  assert(Math.abs(await rgb(200, 120) - initial) <= 2);
+  await send({ type: "hdm-inversion-save", origin: domain, rule: { path: ["table"] } });
+  await page.waitForSelector("table[data-hdm-inverted]");
+  assert(await rgb(570, 10) > 245, "transparent regions do not acquire a background over the page");
+  assert(await rgb(625, 10) > 245, "the surrounding page stays light");
+  await send({ type: "hdm-universal-add-site", url: child, enabled: false });
+  await on(false); await page.reload(); await on(false);
+  await send({ type: "hdm-universal-remove-site", origin: child }); await on(true);
+  await settings({ subdomains: false }); await on(false);
+  console.log("PASS inherited settings, dynamic native themes, media, transitions, selectors and protected colors");
 });

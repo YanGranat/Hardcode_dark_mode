@@ -20,7 +20,7 @@ After source changes, reload the extension and refresh already open themed tabs.
 
 Open a site, open the popup, and click **Add site**. Sites outside the library stay unchanged.
 
-- **Whole page** inverts the page. **Exclude element** adds exceptions to the page theme.
+- **Whole page** inverts the page. **Adjust element** lets you keep a block’s colors or invert an image along with the page.
 - **Selected blocks** leaves the page unchanged until you **Configure block**. Add exceptions inside the block to preserve their original rendered colors without reversing the inversion.
 
 ![Add a site, exclude the newsletter bar, and review the saved rule in the popup](docs/screenshots/demo.gif)
@@ -31,7 +31,9 @@ Click an element to preview it. **Larger** and **Smaller** adjust the selection.
 
 Each rule has its own pause switch. **Rule settings** lets you name it and **Show matches on page** highlights its current matches. A block's nested exceptions have the same controls.
 
-Pause a site from **Current site** or the library. Switching modes retains both rule sets; removing a site deletes its rules, with a short **Undo** window. A library entry covers one protocol and hostname, across paths and ports.
+Use **Site settings** to adjust brightness and contrast, skip pages with their own dark theme, or include subdomains. Entries match one protocol and hostname across paths and ports. A separate entry for a subdomain takes priority.
+
+Toggle the current saved site with **Alt+Shift+D** (customize it at `chrome://extensions/shortcuts`) or use the popup. Switching modes retains both rule sets. You can restore the last removed site during the same browser session.
 
 The popup provides library sorting and settings export/import. Export before moving an unpacked extension: Chrome gives a moved folder new storage. Import is also available on the extension's **Options** page.
 
@@ -51,7 +53,7 @@ Requires Node.js 22 or newer:
 node scripts/check-all.mjs
 ```
 
-This runs static checks and unit tests. GitHub Actions also runs the headless browser suites with Playwright 1.63.0. To run every browser suite locally, set `HDM_PLAYWRIGHT_PATH` to an installed `playwright-core/index.mjs` and `HDM_CHROMIUM` to its full Chromium executable, then run `node scripts/check-all.mjs --browser`. Without Playwright configured, browser checks are skipped. Suites use isolated profiles. Set `HDM_HEADLESS=1` to run supported suites headlessly; native popup checks still open an isolated browser window.
+This runs static checks and unit tests. GitHub Actions also runs four headless browser suites with Playwright 1.63.0. To run every browser suite locally, set `HDM_PLAYWRIGHT_PATH` to an installed `playwright-core/index.mjs` and `HDM_CHROMIUM` to its full Chromium executable, then run `node scripts/check-all.mjs --browser`. Without Playwright configured, browser checks are skipped. Suites use isolated profiles. Set `HDM_HEADLESS=1` to run supported suites headlessly; native popup checks still open an isolated browser window.
 
 ## License
 

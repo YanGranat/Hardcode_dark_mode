@@ -55,7 +55,7 @@ function manualPainter(kind = "invert") {
       },
       assignedElements() { return elements.filter(element => element.assignedSlot === this); },
       getRootNode() { return this.parentElement ? this.parentElement.getRootNode() : tree; },
-      matches(selector) { return selector.includes(":modal") ? this.topLayer === true : selector.includes("background-image") ? isMedia(this) : selector.split(",").includes(localName); },
+      matches(selector) { return selector.includes(":modal") ? this.topLayer === true : selector.includes("url(") ? isMedia(this) : selector.split(",").includes(localName); },
       getAttribute(name) { return attributes.get(name) ?? null; },
       setAttribute(name, value) { attributeWrites++; attributes.set(name, value); },
       removeAttribute(name) { attributeWrites++; attributes.delete(name); }

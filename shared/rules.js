@@ -1,6 +1,7 @@
 (function exposeRules(global) {
   const MAX_RULES = 100, MAX_PATH_DEPTH = 8, MAX_SELECTOR_LENGTH = 2048;
   const identity = rule => JSON.stringify([rule.path, rule.matchAll === true]);
+  const statusKey = (kind, rule, parent) => JSON.stringify([kind, identity(rule), parent ? identity(parent) : null]);
   function displayLabel(rule) {
     if (rule.name) return rule.name;
     const label = String(rule.label || "");
@@ -29,6 +30,7 @@
       ...(typeof rule.name === "string" && rule.name.trim() ? { name: rule.name.trim().slice(0, 80) } : {}),
       ...(rule.enabled === false ? { enabled: false } : {}),
       ...(rule.matchAll === true ? { matchAll: true } : {}),
+      ...(rule.invertMedia === true ? { invertMedia: true } : {}),
       ...(validPath(rule.fallbackPath) ? { fallbackPath: [...rule.fallbackPath] } : {})
     }));
   }
@@ -99,5 +101,5 @@
   }
 
 
-  global.HdmRules = { MAX_RULES, MAX_PATH_DEPTH, normalizeExclusions, normalizeInclusions, identity, displayLabel, updateMetadata, validateInclusion, validateLegacyRemovals };
+  global.HdmRules = { MAX_RULES, MAX_PATH_DEPTH, normalizeExclusions, normalizeInclusions, identity, statusKey, displayLabel, updateMetadata, validateInclusion, validateLegacyRemovals };
 })(globalThis);

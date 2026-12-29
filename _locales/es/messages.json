@@ -1,5 +1,14 @@
 {
-  "extensionName": { "message": "Hardcode Dark Mode" },
-  "extensionDescription": { "message": "Crea tu propio tema oscuro: invierte toda la página o selecciona bloques individuales." },
-  "extensionActionTitle": { "message": "Hardcode Dark Mode" }
+  "extensionName": {
+    "message": "Hardcode Dark Mode: Oscurece zonas concretas"
+  },
+  "extensionDescription": {
+    "message": "Oscurece solo lo que te molesta o toda la página. Elige las zonas que quieres mantener en sus colores originales."
+  },
+  "extensionActionTitle": {
+    "message": "Hardcode Dark Mode"
+  },
+  "toggleSite": {
+    "message": "Alternar el modo oscuro en el sitio guardado actual"
+  }
 }

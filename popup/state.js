@@ -124,14 +124,29 @@
       remove: removeSite,
       restore(removed) {
         if (site(removed.origin)) return;
-        const { origin, enabled, addedAt, mode, exclusions, inclusions, protections } = removed;
-        return changeSite(origin, removed, { type: "hdm-universal-restore-site",
-          site: { origin, enabled, addedAt, mode, exclusions, inclusions, protections } }, "siteRestored");
+        return changeSite(removed.origin, removed, { type: "hdm-universal-restore-site",
+          site: HdmSites.storedFields(removed) }, "siteRestored");
       },
       setEnabled(origin, enabled) {
         const existing = site(origin);
+        if (!existing && origin === currentSite.origin && HdmSites.findSite(visibleSites(), currentSite)) {
+          return this.addCurrent(enabled);
+        }
         if (!existing) return;
         return changeSite(origin, { ...existing, enabled }, { type: "hdm-universal-set-enabled", origin, enabled }, enabled ? "siteEnabled" : "siteDisabled");
+      },
+      setOptions(options) {
+        const existing = site(currentSite.origin);
+        if (!existing) return;
+        return changeSite(existing.origin, HdmSites.normalizeStoredSite({ ...existing, ...options }),
+          { type: "hdm-site-options", origin: existing.origin, options }, null);
+      },
+      addCurrent(enabled) {
+        const inherited = HdmSites.findSite(visibleSites(), currentSite);
+        const entry = HdmSites.normalizeStoredSite({ ...inherited, origin: currentSite.origin,
+          subdomains: false, enabled, addedAt: Date.now() });
+        return changeSite(entry.origin, entry, { type: "hdm-universal-add-site", url: tab.url,
+          ...(enabled ? {} : { enabled }) }, "siteAdded");
       },
       setMode(mode) {
         if (!currentSite.supported) return;
@@ -143,8 +158,7 @@
         if (!currentSite.supported) return;
         const existing = site(currentSite.origin);
         if (existing) return removeSite(existing.origin);
-        return changeSite(currentSite.origin, { ...currentSite, enabled: true, addedAt: Date.now() },
-          { type: "hdm-universal-add-site", url: tab.url }, "siteAdded");
+        return this.addCurrent(true);
       },
       async setSort(value) {
         const id = ++sortRequest;

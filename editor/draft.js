@@ -8,9 +8,10 @@
     let parentRule = null, parentTarget = null, originalRule = null, pagePreview = null;
     let exceptions = [], legacyRemoved = [], adopted = false, borrowed = new Set(), dirty = false;
     const history = [];
+    let mediaChoice = null;
     const roots = () => parentRule ? resolveRules([parentRule]) : [];
     const matchesInside = (rule, parents = roots()) => rule
-      ? resolveRules([rule]).filter(element => !parents.includes(element) && inside(element, parents)) : [];
+      ? resolveRules([rule], true).filter(element => !parents.includes(element) && inside(element, parents)) : [];
     const explicitEdit = () => Boolean(originalRule && !adopted);
     const ownDraft = () => dirty && Boolean(originalRule || exceptions.length || legacyRemoved.length);
     const canGrow = () => Boolean(target && allowed(parent(target)) &&
@@ -51,7 +52,7 @@
       if (!locked) return {};
       let existing = null, status;
       try {
-        selectedRule = matchAll ? HdmSelectors.groupRuleFor(target) : ruleFor(target);
+        selectedRule = matchAll ? HdmSelectors.groupRuleFor(target, choosingException) : ruleFor(target);
         if (choosingException && exceptionIndex >= 0) {
           const metadata = exceptions[exceptionIndex];
           if (metadata?.name) selectedRule.name = metadata.name;
@@ -78,7 +79,10 @@
             borrowed = new Set(exceptions.map(identity));
           }
         }
-      } else pagePreview = existing || selectedRule;
+      } else {
+        pagePreview = existing || selectedRule;
+        if (pagePreview && mediaChoice !== null) pagePreview = { ...pagePreview, invertMedia: mediaChoice, enabled: true };
+      }
       return { status: selectedRule ? choosingException ? "exceptionChosen" : "chosen" : status, paint: true };
     }
 
@@ -113,6 +117,7 @@
         if (!choosingException && invert && (explicitEdit() || ownDraft())) return {};
         const next = selection(element);
         if (!next.target || next.target === target) return {};
+        mediaChoice = null;
         target = next.target;
         history.splice(0, history.length, ...next.history);
         matchAll = false;
@@ -127,6 +132,12 @@
         target = parent(target);
       } else if (!up && history.length) target = history.pop();
       return locked ? updateSelection() : { changed: true };
+    }
+
+    function effect(value) {
+      if (invert || !locked) return {};
+      mediaChoice = value;
+      return updateSelection();
     }
 
     function scope(all) {
@@ -213,7 +224,7 @@
       const selectedMatches = locked && selectedRule
         ? choosingException ? matchesInside(selectedRule, parents) : resolveRules([selectedRule]) : [];
       let groupRule = locked && matchAll ? selectedRule : null;
-      if (target && !groupRule) try { groupRule = HdmSelectors.groupRuleFor(target); } catch {}
+      if (target && !groupRule) try { groupRule = HdmSelectors.groupRuleFor(target, choosingException); } catch {}
       const groupMatches = matchAll && groupRule
         ? choosingException ? matchesInside(groupRule, parents) : resolveRules([groupRule]) : [];
       const next = exceptions.filter((_, index) => !choosingException || index !== exceptionIndex);
@@ -240,7 +251,7 @@
     return {
       snapshot, roots,
       selection: () => ({ target, locked, awaitingRoot, choosingException }),
-      reconcile, hover, pointer, select, resize, scope, beginException, finishException, removeException, removeLegacy,
+      reconcile, hover, pointer, select, resize, scope, effect, beginException, finishException, removeException, removeLegacy,
     };
   }
   global.HdmPickerDraft = { create };

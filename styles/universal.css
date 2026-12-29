@@ -1,7 +1,17 @@
 @media screen {
-  html.dmx-on.dmx-site-universal:not(.dmx-mode-selected) {
+  html.dmx-on.dmx-site-universal:not(.dmx-mode-selected, .dmx-auto) {
     color-scheme: light;
-    filter: invert(90%) hue-rotate(180deg);
+  }
+
+  html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)::view-transition-image-pair(*) {
+    filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg));
+  }
+  html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)::view-transition-image-pair(root) {
+    filter: none;
+  }
+
+  html.dmx-on.dmx-site-universal:not(.dmx-mode-selected) {
+    filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg));
   }
 
   /* Until the controller has examined the page, the first-paint script keeps the
@@ -13,7 +23,7 @@
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) img,
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) video,
   :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) iframe,
-  :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="background-image"] {
+  :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="url(" i]:where([style*="background" i]) {
     filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
   }
 
@@ -21,14 +31,14 @@
     filter: none !important;
   }
 
-  :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="background-image"] :is(img, video, iframe, [style*="background-image"]) {
+  :where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) [style*="url(" i]:where([style*="background" i]) :is(img, video, iframe, [style*="url(" i]:where([style*="background" i])) {
     filter: none !important;
   }
 
   /* Fullscreen elements, modal dialogs and open popovers render in the top layer,
      outside the page filter, so each one carries that filter itself. */
   html.dmx-on.dmx-site-universal:not(.dmx-mode-selected) :is(:fullscreen, :modal, :popover-open):not(video):not(img):not(iframe):not(canvas):not([data-hdm-picker]) {
-    filter: invert(90%) hue-rotate(180deg) !important;
+    filter: var(--hdm-site-filter, invert(90%) hue-rotate(180deg)) !important;
   }
 
   html.dmx-on.dmx-site-universal:not(.dmx-mode-selected) :is(video, img, iframe):is(:fullscreen, :modal, :popover-open) {
@@ -37,10 +47,10 @@
 
   /* Media compensation starts again at each independent top-layer surface. */
   @scope (:where(html.dmx-on.dmx-site-universal:not(.dmx-mode-selected)) :is(:fullscreen, :modal, :popover-open)) to (:fullscreen, :modal, :popover-open) {
-    :scope :is(img, video, iframe, [style*="background-image"]) {
+    :scope :is(img, video, iframe, [style*="url(" i]:where([style*="background" i])) {
       filter: invert(100%) contrast(125%) hue-rotate(180deg) !important;
     }
-    :scope [style*="background-image"] :is(img, video, iframe, [style*="background-image"]) {
+    :scope [style*="url(" i]:where([style*="background" i]) :is(img, video, iframe, [style*="url(" i]:where([style*="background" i])) {
       filter: none !important;
     }
   }

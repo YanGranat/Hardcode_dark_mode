@@ -1,11 +1,14 @@
 {
   "extensionName": {
-    "message": "Hardcode Dark Mode"
+    "message": "Hardcode Dark Mode: Darken Selected Areas"
   },
   "extensionDescription": {
-    "message": "Build your own dark theme: invert a whole page or select individual blocks."
+    "message": "Darken just the parts that bother you, or the whole page. Pick what to change and keep the original colors where you want."
   },
   "extensionActionTitle": {
     "message": "Hardcode Dark Mode"
+  },
+  "toggleSite": {
+    "message": "Toggle dark mode on the current saved site"
   }
 }

@@ -50,7 +50,10 @@
       for (const [scope, svg] of definitions) if (!used.has(scope)) { svg.remove(); definitions.delete(scope); }
     }
 
-    function apply(owner, scope, amount, rects, blocked) {
+    function apply(owner, scope, amount, rects, blocked, tone) {
+      const brightness = amount === 90 ? tone?.brightness || 100 : 100;
+      const contrast = amount === 90 ? tone?.contrast || 100 : 100;
+      const adjustment = brightness + ":" + contrast;
       let entry = entries.get(owner);
       if (!entry) {
         entry = { previousMarker: owner.getAttribute(MARKER), previousValue: owner.style.getPropertyValue(PROPERTY),
@@ -58,9 +61,10 @@
         entries.set(owner, entry);
       }
       const signature = JSON.stringify([amount, blocked, rects]);
-      const rebuild = entry.scope !== scope || entry.amount !== amount || entry.blocked !== blocked ||
+      const rebuild = entry.adjustment !== adjustment || entry.scope !== scope || entry.amount !== amount || entry.blocked !== blocked ||
         (!blocked && (!entry.filter?.isConnected || entry.floods.length !== rects.length));
       if (rebuild) {
+        entry.adjustment = adjustment;
         entry.filter?.remove(); entry.filter = null;
         entry.floods = [];
         if (!blocked) {
@@ -73,6 +77,16 @@
           }));
           filter.appendChild(transfer);
           filter.appendChild(svgElement("feColorMatrix", { in: "inverted", type: "hueRotate", values: 180, result: "changed" }));
+          let outside = "changed";
+          for (const [result, value] of [["brightness", brightness], ["contrast", contrast]]) {
+            if (value === 100) continue;
+            const stage = svgElement("feComponentTransfer", { in: outside, result });
+            for (const channel of ["R", "G", "B"]) stage.appendChild(svgElement(`feFunc${channel}`, {
+              type: "linear", slope: value / 100, intercept: result === "contrast" ? (1 - value / 100) / 2 : 0
+            }));
+            filter.appendChild(stage);
+            outside = result;
+          }
           const merge = svgElement("feMerge", { result: "mask" });
           rects.forEach((rect, index) => {
             const name = `area-${index}`;
@@ -84,7 +98,7 @@
           });
           filter.appendChild(merge);
           filter.appendChild(svgElement("feComposite", { in: "SourceGraphic", in2: "mask", operator: "in", result: "original" }));
-          filter.appendChild(svgElement("feComposite", { in: "changed", in2: "mask", operator: "out", result: "outside" }));
+          filter.appendChild(svgElement("feComposite", { in: outside, in2: "mask", operator: "out", result: "outside" }));
           filter.appendChild(svgElement("feComposite", { in: "original", in2: "outside", operator: "arithmetic", k1: 0, k2: 1, k3: 1, k4: 0 }));
           definitionsFor(scope).appendChild(filter);
           entry.filter = filter;
@@ -116,14 +130,14 @@
       pruneDefinitions(); blockedCount = 0;
     }
 
-    function paint(owners, protections, suspend = false, boundaries = new Set()) {
+    function paint(owners, protections, suspend = false, boundaries = new Set(), tone = null) {
       lastPlan = HdmCutoutGeometry.plan(owners, protections, suspend, boundaries);
-      lastInput = [owners, protections, suspend, boundaries];
+      lastInput = [owners, protections, suspend, boundaries, tone];
       const { updates, trackGeometry } = lastPlan;
       blockedCount = 0;
       for (const [owner, { amount, rects, blocked }] of updates) {
         if (blocked) blockedCount++;
-        apply(owner, owner.getRootNode(), amount, rects, blocked);
+        apply(owner, owner.getRootNode(), amount, rects, blocked, tone);
       }
       for (const [owner, entry] of entries) if (!updates.has(owner)) release(owner, entry);
       pruneDefinitions();

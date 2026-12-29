@@ -16,6 +16,7 @@
       actions: {
         resize,
         chooseScope,
+        effect(value) { if (!saving) applyResult(draft.effect(value)); },
         beginException,
         finishException,
         save: saveRule,
@@ -167,6 +168,12 @@
         });
       }
       if (matchAll) outline.hidden = true;
+      const canInvertMedia = !invert && locked && target && (target.matches(HdmRulePainter.media) ||
+        target.querySelector(HdmRulePainter.media) || state.preview.exclusion?.invertMedia);
+      view.effects.hidden = !canInvertMedia;
+      view.preserve.disabled = view.invertMedia.disabled = saving;
+      view.preserve.setAttribute("aria-pressed", String(!state.preview.exclusion?.invertMedia));
+      view.invertMedia.setAttribute("aria-pressed", String(Boolean(state.preview.exclusion?.invertMedia)));
       one.disabled = !locked || saving;
       similar.disabled = !locked || !groupRule || saving;
       similar.title = groupRule

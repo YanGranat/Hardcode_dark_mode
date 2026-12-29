@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extensionName__",
-  "version": "1.2.36",
+  "version": "1.2.37",
   "minimum_chrome_version": "119",
   "description": "__MSG_extensionDescription__",
   "action": {
@@ -10,6 +10,12 @@
     "default_popup": "popup/popup.html"
   },
   "permissions": ["storage", "scripting"],
+  "commands": {
+    "toggle-site": {
+      "suggested_key": { "default": "Alt+Shift+D" },
+      "description": "__MSG_toggleSite__"
+    }
+  },
   "host_permissions": [
     "http://*/*",
     "https://*/*"
