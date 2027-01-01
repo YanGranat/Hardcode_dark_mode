@@ -1,8 +1,7 @@
 (function exposeMatches(global) {
   function open(rule, { language, parentRule, protection, scopes, onClose }) {
-    const text = HdmEditorText.matches(language);
+    let text;
     const host = document.createElement("div");
-    host.lang = HdmLanguages.normalize(language);
     host.setAttribute("data-hdm-picker", "matches");
     host.setAttribute("data-hdm-matches", "");
     host.setAttribute("popover", "manual");
@@ -30,13 +29,16 @@
     title.textContent = HdmRules.displayLabel(rule);
     panel.setAttribute("aria-label", title.textContent);
     const relocate = document.createElement("button"); relocate.type = "button"; relocate.className = "move";
-    relocate.title = text.moveDown; relocate.setAttribute("aria-label", relocate.title);
+    function labelMove() {
+      relocate.title = panel.style.bottom === "12px" ? text.moveUp : text.moveDown;
+      relocate.setAttribute("aria-label", relocate.title);
+    }
     relocate.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l4-4 4 4M12 4v16m-4-4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     relocate.addEventListener("click", event => {
       if (!event.isTrusted) return;
       const bottom = panel.style.bottom === "12px";
       panel.style.top = bottom ? "12px" : "auto"; panel.style.bottom = bottom ? "auto" : "12px";
-      relocate.title = bottom ? text.moveDown : text.moveUp; relocate.setAttribute("aria-label", relocate.title);
+      labelMove();
     });
     shadow.querySelector(".header").append(relocate);
     let focus = document.activeElement;
@@ -75,14 +77,23 @@
         observed.add(scope); observer.observe(scope, { childList: true, subtree: true, attributes: true });
       }
     }
-    function button(label, action) {
+    function button(action) {
       const button = document.createElement("button"); button.type = "button";
-      button.textContent = label; button.addEventListener("click", event => { if (event.isTrusted) action(event); });
+      button.addEventListener("click", event => { if (event.isTrusted) action(event); });
       shadow.querySelector(".buttons").append(button); return button;
     }
-    const previous = button(text.previous, () => locate(index - 1));
-    const next = button(text.next, () => locate(index + 1));
-    const dismiss = button(text.close, close); dismiss.className = "close";
+    const previous = button(() => locate(index - 1));
+    const next = button(() => locate(index + 1));
+    const dismiss = button(close); dismiss.className = "close";
+    function setLanguage(language) {
+      host.lang = HdmLanguages.normalize(language);
+      text = HdmEditorText.matches(language);
+      previous.textContent = text.previous;
+      next.textContent = text.next;
+      dismiss.textContent = text.close;
+      labelMove();
+      draw();
+    }
     function draw() {
       cancelAnimationFrame(frame);
       frame = 0;
@@ -144,8 +155,8 @@
     document.addEventListener("keydown", key, true); document.addEventListener("hdm-shadow-root", schedule);
     document.addEventListener("visibilitychange", schedule);
     host.addEventListener("toggle", visibility);
-    draw(); locate(0); panel.focus({ preventScroll: true });
-    return { close, refresh: schedule };
+    setLanguage(language); locate(0); panel.focus({ preventScroll: true });
+    return { close, refresh: schedule, setLanguage };
   }
   global.HdmMatches = { open };
 })(globalThis);

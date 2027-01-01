@@ -134,6 +134,9 @@ test("editing an exception retains its metadata and cancellation restores the sa
 
 test("exceptions exclude neither their parent nor another block, including promoted graphic hits", () => {
   const h = fixture(); h.choose(h.a); h.draft.beginException();
+  h.draft.hover(h.child);
+  assert.equal(h.draft.hover(h.outside).status, "insideOnly");
+  assert.equal(h.draft.hover(h.child).status, "exceptionHint");
   h.choose(h.a); assert.equal(h.draft.snapshot().target, null);
   h.choose(h.outside); assert.equal(h.draft.snapshot().selectedMatches.length, 0);
   assert.equal(h.draft.finishException(true).accepted, false);

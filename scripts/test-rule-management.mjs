@@ -113,6 +113,25 @@ await harness.run(async () => {
   const editor = page.locator('[data-hdm-picker]:not([data-hdm-matches])');
   await editor.waitFor();
   assert.match(await editor.locator(".root-context").textContent(), /Reading desk/);
+  const changeLanguage = async (panel, language) => {
+    await popup.evaluate(language => chrome.storage.sync.set({ language }), language);
+    await page.waitForFunction(({ selector, language }) => document.querySelector(selector)?.lang === language,
+      { selector: panel === editor ? "[data-hdm-picker]" : "[data-hdm-matches]", language }, { timeout: 4000 });
+  };
+  const exception = editor.locator('[data-action="editException"]');
+  await exception.focus();
+  await changeLanguage(editor, "de");
+  const german = editorText.picker("de", true);
+  assert.equal(await editor.locator(".status").first().textContent(), german.chosen);
+  assert.equal(await exception.getAttribute("title"), german.editException);
+  assert(await exception.evaluate(node => node === node.getRootNode().activeElement));
+  await exception.click();
+  await changeLanguage(editor, "uk");
+  const ukrainian = editorText.picker("uk", true);
+  assert.equal(await editor.locator('[data-action="applyException"]').textContent(), ukrainian.updateException);
+  assert.equal(await editor.locator(".status").first().textContent(), ukrainian.exceptionChosen);
+  await editor.locator('[data-action="back"]').click();
+  await changeLanguage(editor, "en");
   await editor.locator('[data-action="save"]').click();
   await editor.waitFor({ state: "detached" });
   assert.equal((await stored()).inclusions[0].enabled, false, "editing a paused rule does not silently enable it");
@@ -166,6 +185,12 @@ await harness.run(async () => {
   assert.equal(await currentMatch(), "slide-a");
   await viewer.getByRole("button", { name: "Next", exact: true }).click();
   assert.equal(await currentMatch(), "slide-static", "Next selects the following match");
+  await changeLanguage(viewer, "es");
+  assert.equal(await currentMatch(), "slide-static", "language changes retain the current match");
+  const spanish = editorText.matches("es");
+  assert((await viewer.locator('[role="status"]').textContent()).startsWith(spanish.count));
+  await viewer.getByRole("button", { name: spanish.next, exact: true }).waitFor();
+  await changeLanguage(viewer, "en");
   await viewer.getByRole("button", { name: "Next", exact: true }).click();
   assert.equal(await currentMatch(), "slide-a", "Next wraps after the last match");
   await viewer.getByRole("button", { name: "Previous", exact: true }).click();

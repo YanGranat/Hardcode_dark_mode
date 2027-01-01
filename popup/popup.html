@@ -52,7 +52,7 @@
             <div class="preferences">
               <label><span data-i18n="brightness">Brightness</span><input type="range" id="brightness" min="50" max="150" value="100"><output for="brightness">100%</output></label>
               <label><span data-i18n="contrast">Contrast</span><input type="range" id="contrast" min="50" max="150" value="100"><output for="contrast">100%</output></label>
-              <button type="button" id="reset-tone" data-i18n="resetTone">Reset colors</button>
+              <button type="button" id="reset-tone" data-i18n="resetTone">Reset brightness and contrast</button>
               <label><span data-i18n="skipDark">Skip sites with a dark theme</span><span class="switch compact"><input type="checkbox" id="skipDark"><span class="slider"></span></span></label>
               <label><span id="subdomain-label"></span><span class="switch compact"><input type="checkbox" id="subdomains"><span class="slider"></span></span></label>
             </div>
@@ -94,8 +94,8 @@
             </button>
             <div id="library-sort-menu" class="menu sort-menu" role="menu" aria-label="Sort library" data-i18n-aria-label="sortLibrary" hidden>
               <button type="button" role="menuitemradio" aria-checked="true" tabindex="-1" data-sort="alphabetical"><span data-i18n="sortAlphabetical">Alphabetical</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-              <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="newest"><span data-i18n="sortNewest">Newest added</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-              <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="oldest"><span data-i18n="sortOldest">Oldest added</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+              <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="newest"><span data-i18n="sortNewest">Newest first</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+              <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-sort="oldest"><span data-i18n="sortOldest">Oldest first</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
             </div>
           </div>
           </div>

@@ -1,8 +1,7 @@
 (function exposePickerView(global) {
   function create({ invert, language, actions }) {
-    const text = HdmEditorText.picker(language, invert);
+    const text = {};
     const host = document.createElement("div");
-    host.lang = HdmLanguages.normalize(language);
     host.setAttribute("data-hdm-picker", "");
     host.setAttribute("popover", "manual");
     host.style.cssText = `
@@ -78,13 +77,11 @@
     const title = document.createElement("h2");
     title.className = "title";
     title.id = "picker-title";
-    title.textContent = text.title;
     const tools = document.createElement("div");
     tools.className = "tools";
     const status = document.createElement("div");
     status.className = "status";
     status.id = "picker-status";
-    status.textContent = text.hint;
     status.setAttribute("role", "status");
     const buttons = document.createElement("div");
     buttons.className = "buttons";
@@ -111,11 +108,8 @@
         svg.append(shape);
         element.append(svg);
       }
-      if (container === tools) {
-        element.className = "icon-button";
-        element.setAttribute("aria-label", text[name]);
-        element.title = text[name];
-      } else element.append(document.createTextNode(text[name]));
+      if (container === tools) element.className = "icon-button";
+      else element.append(document.createTextNode(""));
       element.addEventListener("click", event => { if (event.isTrusted) action(event); });
       container.appendChild(element);
       return element;
@@ -126,22 +120,18 @@
       sizes,
       "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
     );
-    larger.title = text.largerHint;
     const smaller = button(
       "smaller",
       () => actions.resize(false),
       sizes,
       "M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5",
     );
-    smaller.title = text.smallerHint;
     buttons.append(sizes);
     const scopeControls = document.createElement("div");
     scopeControls.className = "scope-controls";
     scopeControls.setAttribute("role", "group");
-    scopeControls.setAttribute("aria-label", text.scope);
     const effects = scopeControls.cloneNode(false);
     effects.className = "effects";
-    effects.setAttribute("aria-label", text.mediaEffect);
     effects.hidden = true;
     const preserve = button("preserve", () => actions.effect(false), effects);
     const invertMedia = button("invertMedia", () => actions.effect(true), effects);
@@ -160,22 +150,18 @@
     exceptionsSection.hidden = true;
     const exceptionsTitle = document.createElement("h3");
     exceptionsTitle.className = "exceptions-title";
-    exceptionsTitle.textContent = text.exceptionList;
     const exceptionList = document.createElement("div");
     exceptionList.className = "exception-list";
     const emptyExceptions = document.createElement("div");
     emptyExceptions.className = "exception-empty";
-    emptyExceptions.textContent = text.emptyExceptions;
     const addException = button("addException", () => actions.beginException(), exceptionsSection);
     addException.className = "add-exception";
     exceptionsSection.prepend(exceptionsTitle, exceptionList, emptyExceptions);
     const legacySection = document.createElement("details");
     legacySection.hidden = true;
     const legacyTitle = document.createElement("summary");
-    legacyTitle.textContent = text.legacyTitle;
     const legacyHint = document.createElement("div");
     legacyHint.className = "status";
-    legacyHint.textContent = text.legacyHint;
     const legacyList = document.createElement("div");
     legacyList.className = "exception-list";
     legacySection.append(legacyTitle, legacyHint, legacyList);
@@ -194,14 +180,37 @@
         const bottom = panel.style.bottom === "12px";
         panel.style.top = bottom ? "12px" : "auto";
         panel.style.bottom = bottom ? "auto" : "12px";
-        relocate.title = bottom ? text.move : text.moveUp;
-        relocate.setAttribute("aria-label", relocate.title);
+        labelMove();
       },
       tools,
       "M8 8l4-4 4 4M12 4v16m-4-4 4 4 4-4",
     );
     const cancel = button("cancel", actions.cancel, tools, "m6 6 12 12M18 6 6 18");
-    cancel.title = `${text.cancel} (Esc)`;
+    function labelMove() {
+      relocate.title = panel.style.bottom === "12px" ? text.moveUp : text.move;
+      relocate.setAttribute("aria-label", relocate.title);
+    }
+    function setLanguage(language) {
+      host.lang = HdmLanguages.normalize(language);
+      Object.assign(text, HdmEditorText.picker(language, invert));
+      for (const control of [larger, smaller, one, similar, preserve, invertMedia, addException, back, save]) {
+        control.lastChild.nodeValue = text[control.dataset.action];
+      }
+      scopeControls.setAttribute("aria-label", text.scope);
+      effects.setAttribute("aria-label", text.mediaEffect);
+      larger.title = text.largerHint;
+      smaller.title = text.smallerHint;
+      cancel.setAttribute("aria-label", text.cancel);
+      back.title = `${text.back} (Esc)`;
+      exceptionsTitle.textContent = text.exceptionList;
+      emptyExceptions.textContent = text.emptyExceptions;
+      legacyTitle.textContent = text.legacyTitle;
+      legacyHint.textContent = text.legacyHint;
+      labelMove();
+    }
+    setLanguage(language);
+    title.textContent = text.title;
+    status.textContent = text.hint;
     header.append(title, tools);
     panel.append(
       header,
@@ -225,7 +234,7 @@
       panel.focus({ preventScroll: true });
     }
     return {
-      effects, preserve, invertMedia,
+      setLanguage, effects, preserve, invertMedia,
       text,
       host,
       shadow,

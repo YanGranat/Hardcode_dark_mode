@@ -323,9 +323,17 @@
 
     function onBackgroundLoad(event) { if (alive() && enabled && event.target.nodeName === "LINK") ensureOpaqueBackground(); }
     function onBackgroundResize() { if (alive() && enabled) ensureOpaqueBackground(); }
+    let languageChange;
     function onStorage(changes, area) {
       if (!alive()) return;
       if (area === "local" && changes.universalSites) refresh();
+      if (area === "sync" && changes.language) {
+        const language = changes.language.newValue ?? HdmLanguages.detect(chrome.i18n.getUILanguage());
+        languageChange = { language };
+        exclusions.setLanguage(language);
+        inclusions.setLanguage(language);
+        matchViewer?.setLanguage(language);
+      }
     }
     function onMessage(message, sender, sendResponse) {
       if (!alive()) return false;
@@ -351,6 +359,8 @@
         sendResponse({ ok: true, native: Boolean(stopWatching && !enabled), missing });
         return false;
       }
+      const previous = languageChange;
+      const editorLanguage = () => previous === languageChange ? message.language : languageChange.language;
       if (message?.type === "hdm-rule-show" && sender.id === chrome.runtime.id) {
         refresh().then(applied => {
           if (!applied || !currentSite || !currentAccess) throw Error("settings_changed");
@@ -365,7 +375,7 @@
           }
           const rule = rules?.find(rule => HdmRules.identity(rule) === HdmRules.identity(message));
           if (!rule) throw Error("rule_not_found");
-          matchViewer = HdmMatches.open(rule, { language: message.language, parentRule, protection: message.kind === "protection",
+          matchViewer = HdmMatches.open(rule, { language: editorLanguage(), parentRule, protection: message.kind === "protection",
             scopes: () => [document, ...shadowStyles.keys()], onClose() { matchViewer = null; } });
           sendResponse({ ok: true });
         }).catch(error => sendResponse({ ok: false, error: error.message }));
@@ -375,7 +385,7 @@
         refresh().then((applied) => {
           if (!applied) throw new Error("settings_changed");
           if (!currentAccess || currentSite?.origin !== pageOrigin() || message.action || message.mode !== mode || (message.rule && mode !== "selected")) throw new Error("settings_changed");
-          (mode === "selected" ? inclusions : exclusions).start(message.language, pageOrigin(), message.rule || null);
+          (mode === "selected" ? inclusions : exclusions).start(editorLanguage(), pageOrigin(), message.rule || null);
           sendResponse({ ok: true });
         }).catch(error => sendResponse({ ok: false, ...(["editor_open", "selector_unavailable"].includes(error.message) ? { error: error.message } : {}) }));
         return true;

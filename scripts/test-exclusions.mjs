@@ -292,7 +292,7 @@ await harness.run(async () => {
   await popup.locator('#language-select').click();
   await popup.locator('[data-language="en"]').click();
   await popup.waitForFunction(() => document.documentElement.lang === 'en');
-  assert.deepEqual(await popup.locator('#library-sort-menu [data-i18n]').allTextContents(), ['Alphabetical', 'Newest added', 'Oldest added']);
+  assert.deepEqual(await popup.locator('#library-sort-menu [data-i18n]').allTextContents(), ['Alphabetical', 'Newest first', 'Oldest first']);
   await popup.evaluate(async sites => {
     await chrome.storage.local.set({ universalSites: sites });
     await chrome.storage.sync.set({ librarySort: 'alphabetical', language: 'ru' });

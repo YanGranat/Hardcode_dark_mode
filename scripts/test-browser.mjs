@@ -354,7 +354,8 @@ await harness.run(async () => {
   await popup.locator("#current-site-action").click();
   assert.equal(await popup.locator("#current-site-action").isEnabled(), true);
   await popup.waitForFunction(() => !model.isPending(), null, { timeout: 20000, polling: 100 });
-  assert.match(await popup.locator("#toast").textContent(), /Ответ не получен|No response yet/);
+  assert.equal(await popup.locator("#toast").textContent(),
+    await popup.evaluate(() => HdmPopupText.messages[document.documentElement.lang].requestTimedOut));
   await popup.reload();
   await popup.waitForFunction(() => !document.getElementById("current-site-action").disabled);
   assert.equal(await popup.locator("#library-count").textContent(), "0");

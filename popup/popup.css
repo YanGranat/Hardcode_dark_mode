@@ -63,7 +63,7 @@ body {
 .preferences label:not([hidden]) { display: flex; gap: 10px; align-items: center; justify-content: space-between; color: var(--text); }
 .preferences .switch { flex: 0 0 auto; }
 .preferences label > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-#current-site-status.inherited { white-space: normal; overflow-wrap: anywhere; }
+#current-site-status { white-space: normal; overflow-wrap: anywhere; }
 .preferences label:has(output) > span { width: 72px; }
 .preferences output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .preferences input[type="range"] { appearance: none; flex: 1; min-width: 0; margin: 0; height: 20px; background: transparent; cursor: pointer; }

@@ -9,7 +9,8 @@
     }
     const groupOutlines = [];
     const exceptionOutlines = [];
-    let listSignature = "", legacySignature = "", lastGeometryBlocked = false, lastWarning = null;
+    let listSignature = "", legacySignature = "", lastGeometryBlocked = false;
+    let statusKey = "hint";
     const view = HdmPickerView.create({
       invert,
       language,
@@ -53,6 +54,11 @@
       previousFocus,
     } = view;
     view.mount();
+    function report(key, block) {
+      statusKey = key;
+      const message = key === "coveringConflict" ? text[key].replace("{block}", () => block) : text[key];
+      if (status.textContent !== message) status.textContent = message;
+    }
     async function saveRule() {
       if (saving) return;
       draft.reconcile();
@@ -60,24 +66,24 @@
       if (!state.target || state.choosingException) return;
       const feedback = renderer.snapshot();
       if (feedback.legacyCoversRoot) {
-        status.textContent = text.legacyConflict;
+        report("legacyConflict");
         return;
       }
       if (feedback.coveringRule) {
-        status.textContent = text.coveringConflict.replace("{block}", () => feedback.coveringRule);
+        report("coveringConflict", feedback.coveringRule);
         return;
       }
       if (invert && renderer.blocked(state.roots)) {
-        status.textContent = text.unsafe;
+        report("unsafe");
         return;
       }
       if (!saved.rule || !resolveRules([saved.rule]).length) {
-        status.textContent = text.unavailable;
+        report("unavailable");
         return;
       }
       saving = true;
       draw();
-      status.textContent = text.saving;
+      report("saving");
       try {
         await HdmRequests.send(
           () => chrome.runtime.sendMessage({
@@ -95,14 +101,14 @@
         if (!closed) {
           saving = false;
           refresh();
-          status.textContent = error.message === "timeout" ? text.timeout
-            : error.message === "too_many_rules" ? text.limit
-            : ["rule_conflict", "settings_changed"].includes(error.message) ? text.conflict : text.failed;
+          report(error.message === "timeout" ? "timeout"
+            : error.message === "too_many_rules" ? "limit"
+            : ["rule_conflict", "settings_changed"].includes(error.message) ? "conflict" : "failed");
         }
       }
     }
     function applyResult(result) {
-      if (result.status) status.textContent = text[result.status];
+      if (result.status) report(result.status);
       if (result.paint) paint();
       if (result.paint || result.changed || result.status) refresh();
     }
@@ -110,7 +116,7 @@
       if (closed) return;
       if (!saving) {
         const result = draft.reconcile();
-        if (result.status) status.textContent = text[result.status];
+        if (result.status) report(result.status);
         if (result.paint) queueMicrotask(paint);
       }
       draw(draft.snapshot());
@@ -186,25 +192,15 @@
       matchCount.hidden = !locked;
       const countText = text.matches + previewMatches.length;
       if (matchCount.textContent !== countText) matchCount.textContent = countText;
-      if (invert && parentRule && !saving) {
-        const coveringMessage = renderer.snapshot().coveringRule
-          ? text.coveringConflict.replace("{block}", () => renderer.snapshot().coveringRule)
-          : null;
-        const warning = !roots.length
-          ? text.rootMissing
-          : renderer.snapshot().legacyCoversRoot
-            ? text.legacyConflict
-            : coveringMessage || (renderer.blocked(roots) ? text.unsafe : null);
-        if (warning && status.textContent !== warning) status.textContent = warning;
-        else if (!warning && lastWarning && status.textContent === lastWarning) {
-          status.textContent = choosingException
-            ? locked
-              ? text.exceptionChosen
-              : text.exceptionHint
-            : text.chosen;
-        }
-        lastWarning = warning;
-      }
+      const feedback = renderer.snapshot();
+      const warning = invert && parentRule && !saving && (
+        !roots.length ? "rootMissing" : feedback.legacyCoversRoot ? "legacyConflict" :
+        feedback.coveringRule ? "coveringConflict" : renderer.blocked(roots) ? "unsafe" : null
+      );
+      if (warning) report(warning, feedback.coveringRule);
+      else if (["rootMissing", "legacyConflict", "coveringConflict", "unsafe"].includes(statusKey)) {
+        report(choosingException ? locked ? "exceptionChosen" : "exceptionHint" : parentRule ? "chosen" : "hint");
+      } else report(statusKey);
       const outlineClass = choosingException ? "outline exception-outline" : "outline";
       if (outline.className !== outlineClass) outline.className = outlineClass;
       const titleText = choosingException ? text.exceptionTitle : text.title;
@@ -241,6 +237,7 @@
       larger.disabled = !canGrow || saving;
       smaller.disabled = !historyLength || saving;
       cancel.disabled = saving;
+      cancel.title = choosingException || saving ? text.cancel : `${text.cancel} (Esc)`;
       lastGeometryBlocked = Boolean(invert && parentRule && renderer.blocked(roots));
       drawExceptions(state);
       drawLegacy(state);
@@ -405,6 +402,11 @@
     const editor = {
       close,
       refresh,
+      setLanguage(language) {
+        view.setLanguage(language);
+        listSignature = legacySignature = "";
+        draw();
+      },
       focus() {
         panel.focus({ preventScroll: true });
       },
@@ -414,7 +416,7 @@
       },
     };
     if (invert && initialRule) {
-      status.textContent = text.chosen;
+      report("chosen");
       paint();
     }
     refresh();

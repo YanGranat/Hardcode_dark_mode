@@ -2,14 +2,14 @@
   const TEXT = {
     en: {
       picker: {
-        mediaEffect: "Image colors",
+        mediaEffect: "Media colors",
         preserve: "Keep colors",
         invertMedia: "Invert with page",
         title: "Adjust element",
         hint: "Select an element to adjust its colors.",
         chosen: "Check the result, then save the rule.",
         larger: "Larger", smaller: "Smaller",
-        largerHint: "Select the whole block (up arrow)",
+        largerHint: "Select the next larger element (up arrow)",
         smallerHint: "Return to the smaller element (down arrow)",
         move: "Move toolbar to bottom", moveUp: "Move toolbar to top",
         save: "Save", cancel: "Cancel",
@@ -25,7 +25,7 @@
         addException: "Add exception", applyException: "Add", updateException: "Apply", back: "Back",
         exceptionTitle: "Exception inside block",
         exceptionHint: "Click an element inside the selected block.",
-        exceptionChosen: "Check the exception, then add it to the block.",
+        exceptionChosen: "Check the highlighted exception.",
         exceptionList: "Exceptions", rootLabel: "Block: ",
         insideOnly: "Choose an element inside the block, not the block itself or a containing element.",
         conflict: "The rule already exists or has changed. Reopen the saved block.",
@@ -39,10 +39,7 @@
         coveringConflict: "This block is excluded by {block}. Edit that block's exceptions in the list."
       },
       invert: {
-        title: "Configure block", hint: "Click the block you want to darken.",
-        chosen: "Check the result, then save the rule.",
-        limit: "Too many rules. Remove unused entries in the popup.",
-        timeout: "No response. The rule may have been saved; check the popup."
+        title: "Configure block", hint: "Click the block you want to darken."
       },
       matches: {
         count: "Matches", rendered: "Rendered", previous: "Previous", next: "Next", close: "Close",
@@ -52,21 +49,21 @@
     },
     ru: {
       picker: {
-        mediaEffect: "Цвета изображений",
+        mediaEffect: "Цвета медиа",
         preserve: "Без инверсии",
         invertMedia: "Инвертировать со страницей",
         title: "Настроить элемент",
         hint: "Выберите элемент, чтобы настроить его цвета.",
         chosen: "Проверьте результат и сохраните правило.",
         larger: "Крупнее", smaller: "Меньше",
-        largerHint: "Выбрать весь блок (стрелка вверх)",
+        largerHint: "Расширить выделение на один уровень (стрелка вверх)",
         smallerHint: "Вернуться к меньшему элементу (стрелка вниз)",
         move: "Переместить панель вниз", moveUp: "Переместить панель вверх",
         save: "Сохранить", cancel: "Отмена",
         failed: "Не удалось сохранить. Попробуйте ещё раз.",
         unavailable: "Выберите другой элемент.", saving: "Сохранение…",
-        limit: "Слишком много правил. Удалите ненужные в попапе.",
-        timeout: "Нет ответа. Проверьте в попапе, сохранилось ли правило.",
+        limit: "Слишком много правил. Удалите ненужные в окне расширения.",
+        timeout: "Нет ответа. Проверьте в окне расширения, сохранилось ли правило.",
         one: "Этот элемент", similar: "Похожие элементы", scope: "К чему применить правило",
         noGroup: "Не удалось найти похожие элементы. Выберите другой блок.",
         matches: "Совпадений: ",
@@ -75,7 +72,7 @@
         addException: "Добавить исключение", applyException: "Добавить", updateException: "Применить", back: "Назад",
         exceptionTitle: "Исключение внутри блока",
         exceptionHint: "Нажмите на элемент внутри выбранного блока.",
-        exceptionChosen: "Проверьте исключение и добавьте его к блоку.",
+        exceptionChosen: "Проверьте выделенную область исключения.",
         exceptionList: "Исключения", rootLabel: "Блок: ",
         insideOnly: "Выберите элемент внутри блока, а не сам блок или содержащий его элемент.",
         conflict: "Правило уже существует или его настройки изменились. Откройте сохранённый блок заново.",
@@ -89,10 +86,7 @@
         coveringConflict: "Этот блок исключён правилом «{block}». Измените исключения того блока в списке."
       },
       invert: {
-        title: "Настроить блок", hint: "Нажмите на блок, который нужно затемнить.",
-        chosen: "Проверьте результат и сохраните правило.",
-        limit: "Слишком много правил. Удалите ненужные в попапе.",
-        timeout: "Ответ не получен. Правило могло сохраниться — проверьте в попапе."
+        title: "Настроить блок", hint: "Нажмите на блок, который нужно затемнить."
       },
       matches: {
         count: "Совпадений", rendered: "Отображается", previous: "Предыдущее", next: "Следующее", close: "Закрыть",
@@ -102,21 +96,21 @@
     },
     uk: {
       picker: {
-        mediaEffect: "Кольори зображень",
+        mediaEffect: "Кольори медіа",
         preserve: "Без інверсії",
         invertMedia: "Інвертувати зі сторінкою",
         title: "Налаштувати елемент",
         hint: "Виберіть елемент, щоб налаштувати його кольори.",
         chosen: "Перевірте результат і збережіть правило.",
         larger: "Більше", smaller: "Менше",
-        largerHint: "Вибрати весь блок (стрілка вгору)",
+        largerHint: "Розширити виділення на один рівень (стрілка вгору)",
         smallerHint: "Повернутися до меншого елемента (стрілка вниз)",
         move: "Перемістити панель униз", moveUp: "Перемістити панель угору",
         save: "Зберегти", cancel: "Скасувати",
         failed: "Не вдалося зберегти. Спробуйте ще раз.",
         unavailable: "Виберіть інший елемент.", saving: "Збереження…",
-        limit: "Забагато правил. Видаліть зайві у спливному вікні.",
-        timeout: "Немає відповіді. Перевірте у спливному вікні, чи збережено правило.",
+        limit: "Забагато правил. Видаліть зайві у вікні розширення.",
+        timeout: "Немає відповіді. Перевірте у вікні розширення, чи збережено правило.",
         one: "Цей елемент", similar: "Схожі елементи", scope: "До чого застосувати правило",
         noGroup: "Не вдалося знайти схожі елементи. Виберіть інший блок.",
         matches: "Збігів: ",
@@ -125,7 +119,7 @@
         addException: "Додати виняток", applyException: "Додати", updateException: "Застосувати", back: "Назад",
         exceptionTitle: "Виняток усередині блока",
         exceptionHint: "Натисніть на елемент усередині вибраного блока.",
-        exceptionChosen: "Перевірте виняток і додайте його до блока.",
+        exceptionChosen: "Перевірте виділену область винятку.",
         exceptionList: "Винятки", rootLabel: "Блок: ",
         insideOnly: "Виберіть елемент усередині блока, а не сам блок чи елемент, що його містить.",
         conflict: "Правило вже існує або його налаштування змінилися. Відкрийте збережений блок знову.",
@@ -139,10 +133,7 @@
         coveringConflict: "Цей блок виключено правилом «{block}». Змініть винятки того блока в списку."
       },
       invert: {
-        title: "Налаштувати блок", hint: "Натисніть на блок, який потрібно затемнити.",
-        chosen: "Перевірте результат і збережіть правило.",
-        limit: "Забагато правил. Видаліть непотрібні в попапі.",
-        timeout: "Відповідь не отримано. Правило могло зберегтися — перевірте в попапі."
+        title: "Налаштувати блок", hint: "Натисніть на блок, який потрібно затемнити."
       },
       matches: {
         count: "Збігів", rendered: "Відображено", previous: "Попередній", next: "Наступний", close: "Закрити",
@@ -152,14 +143,14 @@
     },
     de: {
       picker: {
-        mediaEffect: "Bildfarben",
+        mediaEffect: "Farben von Medien",
         preserve: "Farben beibehalten",
-        invertMedia: "Mit Seite invertieren",
+        invertMedia: "Mit der Seite invertieren",
         title: "Element anpassen",
         hint: "Wähle ein Element aus, um seine Farben anzupassen.",
         chosen: "Prüfe das Ergebnis und speichere die Regel.",
         larger: "Größer", smaller: "Kleiner",
-        largerHint: "Den ganzen Block auswählen (Pfeil nach oben)",
+        largerHint: "Nächstgrößeres Element auswählen (Pfeil nach oben)",
         smallerHint: "Zum kleineren Element zurückkehren (Pfeil nach unten)",
         move: "Leiste nach unten verschieben", moveUp: "Leiste nach oben verschieben",
         save: "Speichern", cancel: "Abbrechen",
@@ -175,7 +166,7 @@
         addException: "Ausnahme hinzufügen", applyException: "Hinzufügen", updateException: "Anwenden", back: "Zurück",
         exceptionTitle: "Ausnahme innerhalb des Blocks",
         exceptionHint: "Klicke auf ein Element innerhalb des ausgewählten Blocks.",
-        exceptionChosen: "Prüfe die Ausnahme und füge sie dem Block hinzu.",
+        exceptionChosen: "Prüfe die markierte Ausnahme.",
         exceptionList: "Ausnahmen", rootLabel: "Block: ",
         insideOnly: "Wähle ein Element innerhalb des Blocks, nicht den Block selbst oder ein übergeordnetes Element.",
         conflict: "Die Regel besteht bereits oder wurde geändert. Öffne den gespeicherten Block erneut.",
@@ -189,10 +180,7 @@
         coveringConflict: "Dieser Block ist durch {block} ausgeschlossen. Bearbeite die Ausnahmen dieses Blocks in der Liste."
       },
       invert: {
-        title: "Block anpassen", hint: "Klicke auf den Block, den du abdunkeln möchtest.",
-        chosen: "Prüfe das Ergebnis und speichere die Regel.",
-        limit: "Zu viele Regeln. Entferne ungenutzte Einträge im Popup.",
-        timeout: "Keine Antwort. Die Regel wurde möglicherweise gespeichert; prüfe das Popup."
+        title: "Block anpassen", hint: "Klicke auf den Block, den du abdunkeln möchtest."
       },
       matches: {
         count: "Treffer", rendered: "Angezeigt", previous: "Zurück", next: "Weiter", close: "Schließen",
@@ -202,21 +190,21 @@
     },
     es: {
       picker: {
-        mediaEffect: "Colores de las imágenes",
+        mediaEffect: "Colores del contenido multimedia",
         preserve: "Conservar colores",
         invertMedia: "Invertir con la página",
         title: "Ajustar elemento",
         hint: "Elige un elemento para ajustar sus colores.",
         chosen: "Comprueba el resultado y guarda la regla.",
         larger: "Ampliar", smaller: "Reducir",
-        largerHint: "Seleccionar todo el bloque (flecha arriba)",
+        largerHint: "Seleccionar el elemento superior inmediato (flecha arriba)",
         smallerHint: "Volver al elemento más pequeño (flecha abajo)",
         move: "Mover barra abajo", moveUp: "Mover barra arriba",
         save: "Guardar", cancel: "Cancelar",
         failed: "No se pudo guardar. Inténtalo de nuevo.",
         unavailable: "Elige otro elemento.", saving: "Guardando…",
-        limit: "Hay demasiadas reglas. Elimina las que no uses.",
-        timeout: "Sin respuesta. Comprueba si se guardó la regla en la ventana emergente.",
+        limit: "Hay demasiadas reglas. Elimina las que no uses en la ventana de la extensión.",
+        timeout: "Sin respuesta. Comprueba en la ventana de la extensión si se guardó la regla.",
         one: "Este elemento", similar: "Elementos similares", scope: "Aplicar la regla a",
         noGroup: "No se pudieron identificar elementos similares. Elige otro bloque.",
         matches: "Coincidencias: ",
@@ -225,7 +213,7 @@
         addException: "Añadir excepción", applyException: "Añadir", updateException: "Aplicar", back: "Volver",
         exceptionTitle: "Excepción dentro del bloque",
         exceptionHint: "Haz clic en un elemento dentro del bloque seleccionado.",
-        exceptionChosen: "Comprueba la excepción y añádela al bloque.",
+        exceptionChosen: "Comprueba la excepción resaltada.",
         exceptionList: "Excepciones", rootLabel: "Bloque: ",
         insideOnly: "Elige un elemento dentro del bloque, no el propio bloque ni uno que lo contenga.",
         conflict: "La regla ya existe o ha cambiado. Vuelve a abrir el bloque guardado.",
@@ -239,10 +227,7 @@
         coveringConflict: "Este bloque está excluido por {block}. Edita las excepciones de ese bloque en la lista."
       },
       invert: {
-        title: "Configurar bloque", hint: "Haz clic en el bloque que quieras oscurecer.",
-        chosen: "Comprueba el resultado y guarda la regla.",
-        limit: "Demasiadas reglas. Elimina las que no uses en el popup.",
-        timeout: "Sin respuesta. Es posible que la regla se haya guardado; compruébalo en el popup."
+        title: "Configurar bloque", hint: "Haz clic en el bloque que quieras oscurecer."
       },
       matches: {
         count: "Coincidencias", rendered: "Mostradas", previous: "Anterior", next: "Siguiente", close: "Cerrar",

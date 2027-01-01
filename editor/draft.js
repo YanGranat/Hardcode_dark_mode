@@ -100,7 +100,7 @@
           next.history.every((node, index) => node === history[index])) return {};
       target = next.target;
       history.splice(0, history.length, ...next.history);
-      return { changed: true, status: choosingException && !target ? "insideOnly" : null };
+      return { changed: true, status: choosingException ? target ? "exceptionHint" : "insideOnly" : null };
     }
 
     function pointer(element) {

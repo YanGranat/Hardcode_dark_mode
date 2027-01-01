@@ -170,7 +170,6 @@ function renderCurrentSite() {
   const entry = state.currentSite.supported ? model.site(state.currentSite.origin) : null;
   renderOptions(entry);
   const owner = entry || HdmSites.findSite(state.sites, state.currentSite);
-  currentSiteStatusEl.classList.toggle("inherited", Boolean(owner && !entry));
   currentSiteSwitchEl.hidden = !owner;
   currentSiteEnabledEl.disabled = !owner;
   currentSiteEnabledEl.checked = owner?.enabled === true;

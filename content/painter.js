@@ -335,6 +335,7 @@
         }
         picker = null; preview = null; editorDraft = null; paint();
       },
+      setLanguage(language) { picker?.setLanguage(language); },
       start(language, origin, initialRule = null) {
         if (!active) throw new Error("site_paused");
         if (invert && picker) { picker.focus(); throw Error("editor_open"); }
